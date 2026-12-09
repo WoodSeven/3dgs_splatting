@@ -1,0 +1,27 @@
+{
+    "version": 3,
+    "configurePresets": [
+        {
+            "name": "vcpkg-local",
+            "displayName": "Local VS2019 + vcpkg (offline deps)",
+            "inherits": "offline-deps",
+            "generator": "Visual Studio 16 2019",
+            "binaryDir": "${sourceDir}/build",
+            "cacheVariables": {
+                "CMAKE_TOOLCHAIN_FILE": "<PATH_TO_VCPKG>/scripts/buildsystems/vcpkg.cmake"
+            }
+        }
+    ],
+    "buildPresets": [
+        {
+            "name": "vcpkg-local-debug",
+            "configurePreset": "vcpkg-local",
+            "configuration": "Debug"
+        },
+        {
+            "name": "vcpkg-local-release",
+            "configurePreset": "vcpkg-local",
+            "configuration": "Release"
+        }
+    ]
+}

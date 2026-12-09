@@ -1,0 +1,44 @@
+{
+    "version": 3,
+    "cmakeMinimumRequired": {
+        "major": 3,
+        "minor": 14,
+        "patch": 0
+    },
+    "configurePresets": [
+        {
+            "name": "offline-deps",
+            "hidden": true,
+            "description": "Use local vendored FetchContent source directories under the project root",
+            "cacheVariables": {
+                "FETCHCONTENT_SOURCE_DIR_DEPENDS-GLAD": "${sourceDir}/glad/glad-opengl-core43",
+                "FETCHCONTENT_SOURCE_DIR_DEPENDS-TINYPLY": "${sourceDir}/tinyply",
+                "FETCHCONTENT_SOURCE_DIR_DEPENDS-GLFW": "${sourceDir}/glfw-src",
+                "FETCHCONTENT_SOURCE_DIR_DEPENDS-IMGUI": "${sourceDir}/imgui-src"
+            }
+        },
+        {
+            "name": "vcpkg-env",
+            "displayName": "Windows VS2019 (VCPKG_ROOT + offline deps)",
+            "description": "Requires environment variable VCPKG_ROOT pointing to your vcpkg installation",
+            "inherits": "offline-deps",
+            "generator": "Visual Studio 16 2019",
+            "binaryDir": "${sourceDir}/build",
+            "cacheVariables": {
+                "CMAKE_TOOLCHAIN_FILE": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake"
+            }
+        }
+    ],
+    "buildPresets": [
+        {
+            "name": "vcpkg-env-debug",
+            "configurePreset": "vcpkg-env",
+            "configuration": "Debug"
+        },
+        {
+            "name": "vcpkg-env-release",
+            "configurePreset": "vcpkg-env",
+            "configuration": "Release"
+        }
+    ]
+}

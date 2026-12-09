@@ -1,0 +1,39 @@
+# Build outputs & CMake / Visual Studio artifacts
+build/
+out/
+.vs/
+CMakeFiles/
+CMakeCache.txt
+*.sln
+*.vcxproj*
+*.suo
+*.user
+*.pdb
+*.obj
+*.exe
+*.dll
+*.lib
+
+# Machine-local CMake presets (use CMakeUserPresets.json.example as template)
+CMakeUserPresets.json
+
+# Local offline third-party dependencies & archives
+/glad/
+/glfw-src/
+/imgui-src/
+/tinyply/
+/zip/
+/eigen-3.4.0.tar.gz
+
+# Datasets & runtime state
+*.ply
+data/
+imgui.ini
+run.sh
+
+# Editor & OS files
+.vscode/
+.idea/
+*~
+.DS_Store
+Thumbs.db
