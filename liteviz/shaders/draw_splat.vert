@@ -169,7 +169,7 @@ void main()
     dir = normalize(dir);
 	color = SH_C0 * get_vec3(sh_start);
 	
-	if (render_mod >= 1 && max_sh_dim >= 4){
+	if (render_mod >= 1 && max_sh_dim >= 12){
 		float x = dir.x;
 		float y = dir.y;
 		float z = dir.z;
@@ -177,7 +177,7 @@ void main()
 			SH_C1 * y * get_vec3(sh_start + 1 * 3) + 
 			SH_C1 * z * get_vec3(sh_start + 2 * 3) - 
 			SH_C1 * x * get_vec3(sh_start + 3 * 3);
-		if (render_mod >= 2 && max_sh_dim >= 9){
+		if (render_mod >= 2 && max_sh_dim >= 27){
 			float xx = x * x, yy = y * y, zz = z * z;
 			float xy = x * y, yz = y * z, xz = x * z;
 			color = color +
@@ -187,7 +187,7 @@ void main()
 				SH_C2_3 * xz * get_vec3(sh_start + 7 * 3) +
 				SH_C2_4 * (xx - yy) * get_vec3(sh_start + 8 * 3);
 
-			if (render_mod >= 3 && max_sh_dim >= 16){
+			if (render_mod >= 3 && max_sh_dim >= 48){
 				color = color +
 					SH_C3_0 * y * (3.0f * xx - yy) * get_vec3(sh_start + 9 * 3) +
 					SH_C3_1 * xy * z * get_vec3(sh_start + 10 * 3) +
@@ -199,5 +199,5 @@ void main()
 			}
 		}
 	}
-	color += 0.5f;
+	color = max(color + 0.5f, vec3(0.0f));
 }

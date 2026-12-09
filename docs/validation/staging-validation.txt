@@ -1,0 +1,3 @@
+OpenGL: SH0..3, scale 0.5/1.5, background, FoV 35/90, resize 960x540/1280x720, zero framebuffer, resample .25/1, ImGui draw + captured mouse callbacks: PASS
+CUDA: SH0..3, scale 0.5/1.5, background, FoV 35/90, resize 960x540/1280x720, zero framebuffer, resample .25/1, ImGui draw + captured mouse callbacks: PASS
+Shared view matrix unchanged across switch/resample: PASS

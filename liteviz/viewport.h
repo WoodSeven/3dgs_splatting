@@ -132,9 +132,9 @@ public:
     Eigen::Vector2i windowSize;
     Eigen::Vector2i frameBufferSize;
     Eigen::Matrix4f openGLTransform;
-    float zNear = 1.0e-1;
+    float zNear = 0.2f;
     float zFar = 1.0e2;
-    float fov = 90.0f;
+    float fov = 60.0f;
 
     CameraMotion camera;
 
@@ -146,6 +146,7 @@ public:
         Eigen::Vector3f up = Eigen::Vector3f(0, 1, 0))
     {
         windowSize = Eigen::Vector2i(width, height);
+        frameBufferSize = windowSize;
         camera = CameraMotion(this);
         Eigen::Vector3f dir = eye - center;
         camera.setDistance(dir.norm());
@@ -159,7 +160,7 @@ public:
     }
 
     float getFocal() const {
-        return windowSize.y() / (tan((fov / 180.0f * M_PI) / 2.0f) * 2.0f);
+        return frameBufferSize.y() / (tan((fov / 180.0f * M_PI) / 2.0f) * 2.0f);
     }
 
     Eigen::Vector2f getTanXY() const {

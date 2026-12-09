@@ -1,0 +1,3 @@
+RGB MAE (0..255): 0.0789327
+PSNR dB: 55.7464
+Channels with abs error >16: 0.00455729%

@@ -1,6 +1,6 @@
 # LiteViz-GS
 
-基于 C++17 与 OpenGL 4.3 的轻量化 **3D Gaussian Splatting (3DGS)** 桌面可视化查看器。  
+基于 C++17、OpenGL 4.3 与可选 CUDA 11.8 的轻量化 **3D Gaussian Splatting (3DGS)** 桌面可视化查看器。
 本项目基于开源 [panxkun/liteviz-gs](https://github.com/panxkun/liteviz-gs) 二次开发，完成了 Windows (MSVC + vcpkg) 工程适配，并扩展了坐标系转换、运行时点云随机下采样、轨道相机控制、手动/逐帧深度排序与视锥剔除等功能。
 
 <div align="center">
@@ -19,6 +19,35 @@
 </div>
 
 ---
+
+## 双后端构建与对比
+
+- **OpenGL (Instanced)**：SSBO + 四边形；TBB 从远到近排序；索引变化后每帧至多上传一次。
+- **CUDA (Tile-Based)**：官方 2023 前向光栅器；16×16 tile、CUB radix sort、从近到远合成及早停，无 PyTorch。
+- ImGui 切换后端保留相机、FoV、Scale、SH 阶数和已应用的采样；CUDA 只提供 SH-0..3，OpenGL 调试模式会明确提示回退为 SH-3。
+- CUDA 11.8 / sm_86 用于驱动 522.06；拒绝误选 CUDA 12.x。GLM 优先 vcpkg，否则下载固定 0.9.9.8。
+
+```powershell
+cmake --preset vcpkg-local -DLITEVIZ_ENABLE_CUDA=ON
+cmake --build --preset vcpkg-local-release
+
+# 独立目录构建纯 OpenGL；覆盖 CUDA 工具集，完全跳过 CUDA 检测和链接
+cmake --preset vcpkg-local -B out/opengl-release -T host=x64 -DLITEVIZ_ENABLE_CUDA=OFF
+cmake --build out/opengl-release --config Release --target viewer
+
+# 固定相机、全采样、关闭 VSync、开启 GL 深度排序：至少 30 帧/0.5s 预热 + 120 帧/2s 统计
+.\build\Release\viewer.exe <scene.ply> --benchmark out/benchmark
+# 验证混合显卡的 pinned-host 回退路径
+.\build\Release\viewer.exe <scene.ply> --benchmark out/staging --force-staging
+```
+
+本机路径仅写入忽略的 `CMakeUserPresets.json`；模板中的 `<PATH_TO_VCPKG>` 和 `<CUDA_11_8_ROOT>` 需替换。`CUDA_PATH` 必须指向 11.8。VS 自定义 CUDA 根目录需要 `extras/visual_studio_integration/MSBuildExtensions`。若仅使用 OpenGL，可移除模板中的 CUDA toolset 和 CUDA cache 项。
+
+构建后 shader/font 复制到可执行文件旁 `liteviz/`；查找顺序为可执行文件目录 → 当前目录 → 编译时资源目录。部署时保留 DLL（含 CUDA 11.8 cudart）及该资源目录。
+
+基准 CSV 同时记录整帧 FPS/毫秒、同步渲染 wall time、GPU 时间与呈现路径。为可比性，每帧用 `glFinish()` 等待完成，整帧包含 swap/poll，不包含 UI；CUDA GPU event 含输入更新、前向、转换和呈现传输，GL query 围住渲染提交（可能包含 CPU 排序造成的 GPU 空闲），不能直接当作纯 kernel 耗时。普通交互 FPS 由 ImGui 统计，wall time 是提交耗时（CUDA 等待事件），不要与同步基准混用。
+
+基准保存无 UI 的 PPM、MAE/PSNR 和功能验收记录；两种光栅算法的截断/早停不同，不承诺逐像素一致。
 
 ## 核心特性
 
@@ -70,7 +99,7 @@ liteviz-gs/
 ### 环境要求
 
 - **编译器**：Visual Studio 2019（MSVC，支持 C++17）
-- **构建工具**：CMake 3.21+（本机已验证 CMake 3.22.6）
+- **构建工具**：CMake 3.22+（本机已验证 CMake 3.22.6）
 - **外部依赖**：通过 [vcpkg](https://github.com/microsoft/vcpkg) 安装 `tbb`（`vcpkg install tbb:x64-windows`）
 - **显卡驱动**：支持 OpenGL 4.3 Core Profile（支持 SSBO `std430`）
 
@@ -112,7 +141,7 @@ cmake --build --preset vcpkg-env-release
 # 或使用 Debug 构建
 .\build\Debug\viewer.exe F:\3DGS\Data\te.ply
 
-# 不传参数时，默认尝试加载 main.cpp 中配置的 F:/3DGS/Data/2026_5_26.ply
+# 不传参数时打印 Usage，不再依赖本机默认数据路径
 .\build\Debug\viewer.exe
 ```
 
@@ -137,7 +166,7 @@ cmake --build --preset vcpkg-env-release
 - **Depth Sort / Sort Once**：逐帧深度排序开关 / 单次深度排序
 - **Frustum Culling（Cull Once / Reset Culling）**：按当前视角执行一次视锥剔除 / 恢复全量点索引
 - **Point Cloud Sampling（Sampling Ratio / Resample）**：调整随机采样比例并重建渲染器缓冲
-- **状态统计**：实时显示当前 `Primitive Count` 与 `FPS`
+- **状态统计**：实时显示当前 `Primitive Count`、`FPS`、Render wall / GPU 毫秒
 
 ---
 
@@ -151,4 +180,4 @@ cmake --build --preset vcpkg-env-release
 
 - 上游基础项目：[panxkun/liteviz-gs](https://github.com/panxkun/liteviz-gs)
 - 参考实现：[splatview](https://github.com/lukaslaobeyer/splatview)、[GaussianSplattingViewer](https://github.com/limacv/GaussianSplattingViewer)
-- 许可证：见 [LICENSE](./LICENSE)
+- 许可证：基础项目见 [LICENSE](./LICENSE)；CUDA 官方代码另受 [Inria LICENSE](./third_party/diff-gaussian-rasterization/LICENSE.md) 约束（非商业研究/评估用途），不是基础项目许可的重新授权。

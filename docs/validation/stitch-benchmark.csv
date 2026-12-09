@@ -1,0 +1,3 @@
+backend,width,height,points,ratio,sh,scale,fov,frames,fps,frame_ms,render_wall_ms,gpu_ms,presentation
+OpenGL,1280,720,36041,1,3,1,60,1863,931.301,1.07377,0.654081,0.266684,OpenGL
+CUDA,1280,720,36041,1,3,1,60,956,477.517,2.09417,1.61223,1.35378,PBO interop

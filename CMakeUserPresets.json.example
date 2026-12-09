@@ -8,7 +8,13 @@
             "generator": "Visual Studio 16 2019",
             "binaryDir": "${sourceDir}/build",
             "cacheVariables": {
-                "CMAKE_TOOLCHAIN_FILE": "<PATH_TO_VCPKG>/scripts/buildsystems/vcpkg.cmake"
+                "CMAKE_TOOLCHAIN_FILE": "<PATH_TO_VCPKG>/scripts/buildsystems/vcpkg.cmake",
+                "LITEVIZ_ENABLE_CUDA": "ON",
+                "CMAKE_CUDA_ARCHITECTURES": "86",
+                "CUDAToolkit_ROOT": "$env{CUDA_PATH}"
+            },
+            "toolset": {
+                "value": "cuda=<CUDA_11_8_ROOT>,host=x64"
             }
         }
     ],
@@ -23,5 +29,10 @@
             "configurePreset": "vcpkg-local",
             "configuration": "Release"
         }
-    ]
+    ],
+    "cmakeMinimumRequired": {
+        "major": 3,
+        "minor": 22,
+        "patch": 0
+    }
 }

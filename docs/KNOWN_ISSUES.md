@@ -1,6 +1,25 @@
 # 已知问题与技术债清单（Known Issues & Backlog）
 
-本文档记录在代码梳理中发现的明确隐患、性能瓶颈与待完善点。当前版本刻意保持 C++ 渲染逻辑原样，便于后续按优先级逐项修复与验证。
+本文档记录在代码梳理中发现的明确隐患、性能瓶颈与待完善点。历史现象保留供对照；下面状态表覆盖历史描述，旧行号仅供参考。
+
+## CUDA 后端改造状态（2026-12-09）
+
+- [x] #1：TBB 排序；dirty 索引在 render 统一上传，关闭排序时不反复上传。
+- [x] #2：GLAD 失败返回 false。
+- [x] #3：WantCaptureMouse 拦截 orbit/pan/zoom，拖拽离开 UI 不沿用旧位置。
+- [x] #4（着色器部分）：阈值 12/27/48；PLY 加载器仍只支持标准 SH-3 属性，压缩/缺失属性文件仍待支持。
+- [x] #5/#6：FoV=60°，字体 17，面板约 380px 自动高度。
+- [x] #9：无参数打印 Usage；shader/font 运行时路径回退并复制资源。
+- [x] #12：OpenGL 4.3 Core；资源在上下文销毁前清理。
+- [x] #13：inline sort / inline static viewer，CUDA 包装器多编译单元链接。
+- [x] #14：移除无效 CMAKE_BUILD_TYPE；使用 Release build preset。
+- [x] 附加修复：设置 GL uniform 前绑定 shader；切换后重新绑定 SSBO；重采样不再留下 config 悬空引用或重置相机。
+- [ ] #7 SURFEL 仍是 SH-3 占位（UI 已标注）；CUDA 仅 SH-0..3。
+- [ ] #8 未提供拖放加载（移除了无效回调）；请通过命令行指定 PLY。
+- [ ] #10 模型旋转 API 仍未接入；演示只用共享轨道相机。
+- [ ] #11 非默认转换模式仍未修复；请保持 CONVERSION_MODE=1。
+
+两后端的 3σ quad 与官方 tile 半径/早停会产生轻微像素差异；CUDA 注册失败时有 pinned-host staging，性能应按实际呈现路径汇报。4GB 显存下大场景的 tile 展开仍可能超预算，UI 会显示错误并回退 OpenGL。
 
 ---
 

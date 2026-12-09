@@ -2,6 +2,9 @@
 #define __DATALOADER_H__
 
 #include <string>
+#include <fstream>
+#include <iostream>
+#include <algorithm>
 #include <vector>
 #include <random>
 #include <numeric>
@@ -259,7 +262,7 @@ struct GaussianData {
 };
 
 // …Ó∂»≈≈–Ú∫Ø ˝
-std::vector<int> sort(const GaussianData& data, const Eigen::Matrix4f& P) {
+inline std::vector<int> sort(const GaussianData& data, const Eigen::Matrix4f& P) {
     const size_t N = data.xyz.rows();
     std::vector<int> depth_index(N);
     std::vector<float> depths(N);

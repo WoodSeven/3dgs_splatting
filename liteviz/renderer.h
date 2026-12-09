@@ -19,9 +19,9 @@ struct RenderConfig {
 
     RenderMode  render_mode = COLOR_SH_3;
     bool        vsync = false;
-    bool        depth_sort = false;
+    bool        depth_sort = true;
     float       scale_modifier = 1.0f;
-    float       fov = 10.0f;                 // 默认视野角度
+    float       fov = 60.0f;                 // 默认视野角度
     size_t      num_primitives = 0;
     size_t      max_sh_dim = 4 * 4 * 3;
 };
@@ -101,18 +101,16 @@ public:
         }
 
         // 按深度从小到大排序（近到远）
-        std::sort(depth_idx.begin(), depth_idx.end(),
+        tbb::parallel_sort(depth_idx.begin(), depth_idx.end(),
             [](const auto& a, const auto& b) { return a.first < b.first; });
 
         // 更新 _index 为排序后的索引顺序
         for (size_t i = 0; i < _index.size(); ++i) {
+            if (_index[i] != depth_idx[i].second) _indexDirty = true;
             _index[i] = depth_idx[i].second;
         }
 
         // 更新 GPU 索引缓冲区
-        glBindBuffer(GL_SHADER_STORAGE_BUFFER, _ssbo_index);
-        glBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, _index.size() * sizeof(int), _index.data());
-        glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
     }
 
     void setCenter(const Eigen::Vector3f& center) {
@@ -132,6 +130,9 @@ public:
     }
 
     void render(const Viewport& viewport) {
+        _shader->bind(false);
+        glEnable(GL_BLEND);
+        glDisable(GL_DEPTH_TEST);
         Eigen::Matrix4f projmat = viewport.getProjectionMatrix();
         Eigen::Matrix4f viewmat = viewport.getViewMatrix();
         Eigen::Vector3f cam_pos = viewport.camera.getPosition();
@@ -154,30 +155,13 @@ public:
         _shader->set_uniform("u_center", _center);
 
         //只对当前可见的视锥进行排序
-        if (_config.depth_sort && !_index.empty()) {
-            // 获取视图矩阵的第三行用于计算深度
-            const Eigen::RowVector3f proj_row = viewmat.row(2).head<3>();
-            std::vector<std::pair<float, int>> depth_idx;
-            depth_idx.reserve(_index.size());
-            for (int idx : _index) {
-                Eigen::Vector3f center = _data.xyz.row(idx).transpose();
-                float depth = proj_row.dot(center);
-                depth_idx.emplace_back(depth, idx);
-            }
-            std::sort(depth_idx.begin(), depth_idx.end(),
-                [](const auto& a, const auto& b) { return a.first < b.first; });
-            for (size_t i = 0; i < _index.size(); ++i) {
-                _index[i] = depth_idx[i].second;
-            }
-            // 更新 GPU 索引缓冲区
-            glBindBuffer(GL_SHADER_STORAGE_BUFFER, _ssbo_index);
-            glBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, _index.size() * sizeof(int), _index.data());
-            glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
-        }
-
-        // 更新索引缓冲区（重用缓冲区）
+        if (_config.depth_sort) sortOnce(viewport);
         glBindBuffer(GL_SHADER_STORAGE_BUFFER, _ssbo_index);
-        glBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, _index.size() * sizeof(int), _index.data());
+        if (_indexDirty) {
+            if (!_index.empty()) glBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, _index.size() * sizeof(int), _index.data());
+            _indexDirty = false;
+        }
+        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, _ssbo_splat);
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, _ssbo_index);
         glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
 
@@ -223,12 +207,11 @@ public:
         }
 
         // 更新当前索引为可见点集合
+        if (_index != visible) _indexDirty = true;
         _index = visible;
 
         // 更新 GPU 索引缓冲区
-        glBindBuffer(GL_SHADER_STORAGE_BUFFER, _ssbo_index);
-        glBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, _index.size() * sizeof(int), _index.data());
-        glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
+
 
         _config.num_primitives = _index.size();
 
@@ -237,10 +220,9 @@ public:
 
     void resetCulling() {
         if (_fullIndices.empty()) return;
+        if (_index != _fullIndices) _indexDirty = true;
         _index = _fullIndices;
-        glBindBuffer(GL_SHADER_STORAGE_BUFFER, _ssbo_index);
-        glBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, _index.size() * sizeof(int), _index.data());
-        glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
+
 
         _config.num_primitives = _index.size();
         std::cout << "Reset culling, back to " << _index.size() << " points." << std::endl;
@@ -253,6 +235,7 @@ private:
     GaussianData _data;                // 改为值拷贝（原为 const引用）
     std::vector<int> _index;
     Timer _timer;
+    bool _indexDirty = true;
 
     Eigen::Quaternionf _model_quat = Eigen::Quaternionf::Identity();
     Eigen::Vector3f _center;

@@ -2,6 +2,7 @@
 #define __VIEWER_SHADER_H__
 
 #include <fstream>
+#include <map>
 #include <sstream>
 #include <iostream>
 #include <string>
