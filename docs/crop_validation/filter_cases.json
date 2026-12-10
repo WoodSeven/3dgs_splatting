@@ -1,0 +1,62 @@
+[
+  {
+    "case": "sphere",
+    "kept": "42061",
+    "sampled": "250592",
+    "mae_255": 0.1728443287037037,
+    "psnr_db": 52.87919283387903,
+    "exact": false,
+    "changed_channels": 357748,
+    "max_error": 19.0
+  },
+  {
+    "case": "box",
+    "kept": "34409",
+    "sampled": "250592",
+    "mae_255": 0.11704788773148148,
+    "psnr_db": 50.8748288384689,
+    "exact": false,
+    "changed_channels": 195395,
+    "max_error": 46.0
+  },
+  {
+    "case": "scale",
+    "kept": "220108",
+    "sampled": "250592",
+    "mae_255": 0.7776349103009259,
+    "psnr_db": 43.86026130901631,
+    "exact": false,
+    "changed_channels": 1453496,
+    "max_error": 62.0
+  },
+  {
+    "case": "opacity",
+    "kept": "157651",
+    "sampled": "250592",
+    "mae_255": 1.4585619212962964,
+    "psnr_db": 40.546253350080875,
+    "exact": false,
+    "changed_channels": 1903936,
+    "max_error": 40.0
+  },
+  {
+    "case": "combined",
+    "kept": "27753",
+    "sampled": "250592",
+    "mae_255": 0.10071072048611111,
+    "psnr_db": 51.146721232317745,
+    "exact": false,
+    "changed_channels": 165487,
+    "max_error": 45.0
+  },
+  {
+    "case": "empty",
+    "kept": "0",
+    "sampled": "250592",
+    "mae_255": 0.0,
+    "psnr_db": null,
+    "exact": true,
+    "changed_channels": 0,
+    "max_error": 0.0
+  }
+]

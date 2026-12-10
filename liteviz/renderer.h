@@ -5,6 +5,7 @@
 #include <liteviz/viewport.h>
 #include <liteviz/utils.h>
 #include <liteviz/shader.h>
+#include <liteviz/filter.h>
 
 struct RenderConfig {
     enum RenderMode {
@@ -57,6 +58,7 @@ public:
         _index = sort(_data, Eigen::Matrix4f::Identity());
 
         // 保存全量顺序索引（用于重置）
+        _filterKeptCount=_data.size();
         _fullIndices.resize(_data.size());
         std::iota(_fullIndices.begin(), _fullIndices.end(), 0);
 
@@ -129,7 +131,23 @@ public:
         _model_quat = Eigen::Quaternionf::Identity();
     }
 
+    size_t setFilter(const SceneFilterConfig& filter) {
+        if(filter==_filterConfig)return _index.size();
+        SceneFilterConfig previous=_filterConfig;
+        _filterConfig=filter;
+        // OFF -> OFF (including new scene defaults) preserves the old sort order.
+        if(!previous.anyActive() && !filter.anyActive())return _index.size();
+        previous.showBounds=filter.showBounds;
+        if(previous==filter)return _index.size();
+        rebuildIndices();return _index.size();
+    }
+    size_t visibleCount() const {return _index.size();}
+    size_t filterKeptCount() const {return _filterKeptCount;}
+    const std::vector<int>& activeIndices() const {return _index;}
+    GLuint splatBuffer() const {return _ssbo_splat;}
+
     void render(const Viewport& viewport) {
+        if(_index.empty())return;
         _shader->bind(false);
         glEnable(GL_BLEND);
         glDisable(GL_DEPTH_TEST);
@@ -200,35 +218,40 @@ public:
             visible.push_back(i);
         }
 
-        // 如果全量索引尚未保存（一般已保存，但保险）
-        if (_fullIndices.empty()) {
-            _fullIndices.resize(_data.size());
-            std::iota(_fullIndices.begin(), _fullIndices.end(), 0);
-        }
-
-        // 更新当前索引为可见点集合
-        if (_index != visible) _indexDirty = true;
-        _index = visible;
-
-        // 更新 GPU 索引缓冲区
-
-
-        _config.num_primitives = _index.size();
-
-        std::cout << "Frustum culling: " << _data.size() << " -> " << _index.size() << " points visible." << std::endl;
+        _frustumIndices=std::move(visible);
+        _frustumActive=true;
+        rebuildIndices();
     }
 
     void resetCulling() {
-        if (_fullIndices.empty()) return;
-        if (_index != _fullIndices) _indexDirty = true;
-        _index = _fullIndices;
-
-
-        _config.num_primitives = _index.size();
-        std::cout << "Reset culling, back to " << _index.size() << " points." << std::endl;
+        _frustumActive=false;
+        _frustumIndices.clear();
+        rebuildIndices();
     }
 
 private:
+    void rebuildIndices() {
+        std::vector<int> visible;
+        visible.reserve(_data.size());
+        _filterKeptCount=0;
+        const auto filter=_filterConfig.cuda();
+        std::vector<unsigned char> frustum;
+        if(_frustumActive) {
+            frustum.resize(_data.size(),0);
+            for(int i:_frustumIndices)frustum[i]=1;
+        }
+        for(int i:_fullIndices) {
+            if(filterActive(filter) && !filterKeeps(filter,_data.xyz(i,0),_data.xyz(i,1),_data.xyz(i,2),
+                _data.scale(i,0),_data.scale(i,1),_data.scale(i,2),_data.opacity(i)))continue;
+            ++_filterKeptCount;
+            if(!_frustumActive || frustum[i])visible.push_back(i);
+        }
+        _index=std::move(visible);_indexDirty=true;_config.num_primitives=_index.size();
+    }
+    SceneFilterConfig _filterConfig;
+    size_t _filterKeptCount=0;
+    bool _frustumActive=false;
+    std::vector<int> _frustumIndices;
     GLuint _vao, _vbo, _ssbo_splat, _ssbo_index;
     Shader* _shader;
     RenderConfig _config;

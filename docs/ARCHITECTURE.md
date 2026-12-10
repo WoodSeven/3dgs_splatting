@@ -83,7 +83,7 @@ CPU 端 `GaussianData::flat()`（[dataloader.h](../liteviz/dataloader.h#L34-L45)
 
 ### Binding 1: `_index`（`std430`, `int index[]`）
 
-- 长度为当前参与渲染的图元数 `_index.size()`（受下采样和视锥剔除影响）。
+- 长度为当前参与渲染的图元数 `_index.size()`（受下采样、空间裁剪/滤波和手动视锥剔除交集影响）。
 - 绘制调用：`glDrawArraysInstanced(GL_TRIANGLE_FAN, 0, 4, _index.size())`。
 - 顶点着色器通过 `int splat_idx = index[gl_InstanceID];` 间接寻址 `_splats`，从而在不搬动庞大点云缓冲的前提下实现深度排序与视锥剔除。
 
@@ -140,3 +140,26 @@ CPU 端 `GaussianData::flat()`（[dataloader.h](../liteviz/dataloader.h#L34-L45)
 查看器保持现有 `CONVERSION_MODE=1`，把 Z-up 位置与四元数转成 Y-up，再由共享相机桥接到两种光栅器。现有加载器没有同步旋转 SH 系数，所以几何朝向正确和 GL/CUDA 图像接近不构成与官方训练器严格方向着色等价的证明；详见 KNOWN_ISSUES。报告分别记录官方留出视图 PSNR/SSIM/LPIPS 与原生两后端 PSNR/MAE。
 
 工具、原视频、帧、数据库与模型位于 `F:/3DGS` 对应外部目录；脚本/日志/哈希在 `repro_work/video_to_3dgs/`，只有报告和轻量图表进入 `docs/video_repro/`。本闭环没有修改查看器 SSBO、着色器、CUDA 桥接、相机或源 PLY。
+
+<!-- crop-filter-validation -->
+## 9. 双后端实时空间裁剪与漂浮物滤波
+
+| 模块 | 新职责 |
+| --- | --- |
+| `liteviz/filter.h` | header-only SceneFilterConfig、精确比较、CPU 适配谓词、全量中位数与分位数统计 |
+| `liteviz/cuda_backend.h` | 无 Eigen 的 CudaFilter POD、CudaFrame.filter、CPU/device 同源保留谓词 |
+| `liteviz/renderer.h` | 不变 splat SSBO；全量索引、独立 frustum 集合、过滤后的排序/绘制索引 |
+| `liteviz/cuda_interop_kernels.cu` | 用有限相机后方位置生成 masked means，不改原始属性 |
+| `liteviz/cuda_renderer.cpp` | 延迟复用 filteredMeans、原始/掩码 means 指针选择 |
+| `liteviz/bounds_renderer.h`、`shaders/draw_bounds.{vert,frag}` | 延迟创建线框缓冲与 GLSL430 着色器、严格 GL 状态恢复 |
+| `liteviz/viewer.h`、`app/main.cpp` | ImGui/CLI 共享状态、统计默认值、固定相机预设和原生筛选验证 |
+
+`SceneFilterConfig` 使用已经 Z-up→Y-up 转换的位置、exp 激活尺度和 sigmoid 不透明度。保留条件是所有已启用条件的交集：Sphere 平方距离 ≤ r²；Box 各轴绝对距离 ≤ halfExtent；max(scale) ≤ maxSplatScale；opacity ≥ minOpacity。CPU/device 共用 POD 谓词；device 用显式舍入乘加保持边界一致，未改上游编译参数。全部开关默认关闭；完整场景计算 per-axis median、距离 R50/R95、max-scale q99 与绝对最大值，重采样不改变默认范围。Reset 恢复 scene defaults。
+
+GL 的 `_fullIndices`、`_frustumIndices`/`_frustumActive`、`_filterConfig` 相互独立，参数变化或 Cull/Reset Culling 时重建交集索引，再由已有 dirty 上传与 TBB 排序渲染。slider 不会重建 splat SSBO；空索引直接跳过上传/绘制。全关闭且状态仍关闭时保留旧初始排序，避免改变原有同深度点的排列。显示线框的变化不需要重新筛点。
+
+CUDA 的原 means[N,3] 永远不写入；第一次实际过滤才分配 N×3 float filteredMeans（250,592 点约 2.87 MiB），沿用 128 MiB 预算余量检查。属性数组是行主序，**相机 4×4 矩阵仍是列主序**。取 `forward=(view[2],view[6],view[10])`，被拒绝点写 `camera−10*forward`；转换到 3DGS 相机后 z≈−10，小于近平面 0.2，官方 preprocess 返回 radii/tiles=0，后续无对应 tile/sort/fragment 工作。通过点逐坐标原样复制。全关闭直接传 raw means，无额外 kernel/分配；已分配缓存可保留到销毁/重采样。上游 rasterizer 无改动，零点仍通过原 forward 输出背景。
+
+线框在核心场景计时结束后、ImGui 前绘制：Box 12 条边，Sphere 三个正交平面各 64 段；GL_LINES、半透明青色、禁用深度测试且不写深度。程序、VAO、blend 开关/因子/方程、depth 开关/write mask、line width 均恢复。构建已有 copy_directory 会部署新增 shader；不裁剪时不创建线框资源。普通 `--benchmark` 不显示线框，只有显式 `--benchmark-bounds` 或滤波验证中的专门 UI 阶段例外。
+
+共享参数在重采样和后端切换时保留，GL 的手动 frustum 不影响 CUDA 自带逐帧 culling。Visible 统计定义见 README。`--camera` 可复现同视角近景；`--verify-filters` 增加六种条件/零点、SSBO 不变、frustum 组合、Reset、180 帧参数变化+线框+ImGui、状态恢复检查，详见 [CROP_FILTER_VALIDATION.md](CROP_FILTER_VALIDATION.md)。

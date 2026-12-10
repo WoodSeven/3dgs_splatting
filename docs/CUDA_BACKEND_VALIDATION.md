@@ -99,3 +99,8 @@ DEPTH/GAUSS BALL/SURFEL 属于 OpenGL 调试模式，CUDA 使用 SH0..3；SURFEL
 ## 扩展验收：手机视频实景（2026-12-10）
 
 手机视频经 CPU COLMAP、训练前 Z-up 对齐和官方 30k 训练后，增加了 7k/30k 标准 PLY 的原生 Release 全采样双后端验收。FPS、frame/render/GPU ms、PBO 呈现路径、整卡显存采样、UI/回调检查与同视角 PSNR/MAE 见 [VIDEO_TO_3DGS_VALIDATION.md](VIDEO_TO_3DGS_VALIDATION.md)；完整 CSV/JSON 位于 `video_repro/`。
+
+<!-- crop-filter-validation -->
+## 后续裁剪功能验收
+
+本文保留该阶段原始数据。正式 viewer 后续新增 `--camera`、Sphere/AABB、scale/opacity 筛选及双后端线框；当前小黄鸡同视角前后对比、Release ON/OFF 与边界检查见 [CROP_FILTER_VALIDATION.md](CROP_FILTER_VALIDATION.md)。

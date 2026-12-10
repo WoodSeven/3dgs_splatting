@@ -6,6 +6,7 @@
 #include <backends/imgui_impl_opengl3.h>
 #include <liteviz/renderer.h>
 #include <liteviz/resources.h>
+#include <liteviz/bounds_renderer.h>
 #ifdef LITEVIZ_HAS_CUDA
 #include <liteviz/cuda_renderer.h>
 #endif
@@ -15,6 +16,15 @@
 #include <iomanip>
 #include <memory>
 #include <stdexcept>
+
+struct ViewerOptions {
+    SceneFilterConfig filter;
+    bool cropSet=false,scaleSet=false,opacitySet=false,noBounds=false,sampleSet=false;
+    float sampleRatio=.1f;
+    bool cameraSet=false,benchmarkBounds=false,verifyFilters=false;
+    Eigen::Vector3f cameraTarget=Eigen::Vector3f::Zero();
+    float cameraDistance=3.f,cameraYaw=45.f,cameraPitch=20.f;
+};
 
 class LiteViewer {
     using Clock = std::chrono::steady_clock;
@@ -30,6 +40,11 @@ class LiteViewer {
     RenderConfig config;
     std::unique_ptr<Renderer> renderer;
     std::unique_ptr<Shader> splatShader;
+    std::unique_ptr<BoundsRenderer> boundsRenderer;
+    SceneFilterStats sceneStats;
+    SceneFilterConfig sceneFilter,defaultFilter;
+    ViewerOptions launch;
+    bool benchmarkRunning=false,verificationUI=false;
 #ifdef LITEVIZ_HAS_CUDA
     std::unique_ptr<CudaRenderer> cudaRenderer;
 #endif
@@ -43,6 +58,10 @@ class LiteViewer {
         return std::chrono::duration<double, std::milli>(b-a).count();
     }
     bool capturesMouse() const { return imguiReady && ImGui::GetIO().WantCaptureMouse; }
+    void applyFilter() {
+        if(renderer)config.num_primitives=renderer->setFilter(sceneFilter);
+    }
+    size_t keptCount() const { return backend==0?renderer->visibleCount():renderer->filterKeptCount(); }
     void ensureCuda() {
 #ifdef LITEVIZ_HAS_CUDA
         if (!cudaRenderer) cudaRenderer = std::make_unique<CudaRenderer>(sampledData, Resources::locate("liteviz/shaders"), forceStaging);
@@ -70,6 +89,7 @@ class LiteViewer {
         sampledData = sampleRatio >= 1.f ? fullData : GaussianData::downsample_random(fullData, sampleRatio);
         renderer = std::make_unique<Renderer>(sampledData, splatShader.get());
         config.num_primitives = sampledData.size(); config.max_sh_dim = sampledData.sh_dim();
+        applyFilter();
         backendError.clear();
         if (!cameraInitialized) {
             viewport.camera.setRotationCenter(fullData.xyz.colwise().mean());
@@ -107,10 +127,17 @@ class LiteViewer {
         auto shaders = Resources::locate("liteviz/shaders");
         std::cout << "Shader resources: " << shaders << "\n";
         splatShader = std::make_unique<Shader>((shaders+"/draw_splat.vert").c_str(), (shaders+"/draw_splat.frag").c_str(), false);
-        glGenQueries(1, &timeQuery); updateWindowSize(); applySampling(); return true;
+        glGenQueries(1, &timeQuery); updateWindowSize(); applySampling();
+        if(launch.cameraSet) {
+            viewport.camera.setRotationCenter(launch.cameraTarget);
+            viewport.camera.setDistance(launch.cameraDistance);
+            viewport.camera.setYawPitch(launch.cameraYaw,launch.cameraPitch);
+        }
+        return true;
     }
     void shutdown() {
         if (window) glfwMakeContextCurrent(window);
+        boundsRenderer.reset();
 #ifdef LITEVIZ_HAS_CUDA
         cudaRenderer.reset();
 #endif
@@ -145,6 +172,7 @@ class LiteViewer {
         } else {
 #ifdef LITEVIZ_HAS_CUDA
             CudaFrame frame{};
+            frame.filter=sceneFilter.cuda();
             frame.width = viewport.frameBufferSize.x(); frame.height = viewport.frameBufferSize.y();
             frame.degree = std::min<int>(3, config.render_mode); frame.scale = config.scale_modifier;
             auto tan = viewport.getTanXY(); frame.tanX = tan.x(); frame.tanY = tan.y();
@@ -176,10 +204,16 @@ class LiteViewer {
             }
         }
         renderMs = static_cast<float>(milliseconds(begin, Clock::now()));
+        if(sceneFilter.cropEnabled && sceneFilter.showBounds && (!benchmarkRunning || launch.benchmarkBounds)) {
+            if(!boundsRenderer)boundsRenderer=std::make_unique<BoundsRenderer>(Resources::locate("liteviz/shaders"));
+            boundsRenderer->draw(viewport,sceneFilter);
+        }
     }
     void configuration() {
         ImGui_ImplOpenGL3_NewFrame(); ImGui_ImplGlfw_NewFrame(); ImGui::NewFrame();
+        ImGui::SetNextWindowPos(ImVec2(10,10),ImGuiCond_FirstUseEver);
         ImGui::SetNextWindowSize(ImVec2(380, 0));
+        ImGui::SetNextWindowSizeConstraints(ImVec2(380,0),ImVec2(380,std::max(200,viewport.windowSize.y()-20)));
         ImGui::Begin("Configuration", nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_AlwaysAutoResize);
         ImGui::TextUnformatted("Render Backend");
         if (ImGui::RadioButton("OpenGL (Instanced)", backend == 0)) switchBackend(0);
@@ -203,11 +237,40 @@ class LiteViewer {
             ImGui::Checkbox("Depth Sort", &config.depth_sort);
             ImGui::SameLine(); if (ImGui::Button("Sort Once")) renderer->sortOnce(viewport);
             if (ImGui::Button("Cull Once")) { renderer->cullOnce(viewport); config.num_primitives = renderer->config().num_primitives; }
-            ImGui::SameLine(); if (ImGui::Button("Reset Culling")) { renderer->resetCulling(); config.num_primitives = sampledData.size(); }
+            ImGui::SameLine(); if (ImGui::Button("Reset Culling")) { renderer->resetCulling(); config.num_primitives = renderer->visibleCount(); }
         } else ImGui::TextDisabled("CUDA sorts / culls on GPU every frame");
         ImGui::SetNextItemWidth(190);
         ImGui::SliderFloat("Sampling Ratio", &sampleRatio, .01f, 1.f, "%.2f");
         if (ImGui::Button("Resample")) pendingResample = true;
+        ImGui::Text("Visible Primitives: %zu / %zu",keptCount(),sampledData.size());
+        if(verificationUI)ImGui::SetNextItemOpen(true,ImGuiCond_Always);
+        if(ImGui::CollapsingHeader("Spatial Crop & Floater Filter",sceneFilter.anyActive()?ImGuiTreeNodeFlags_DefaultOpen:0)) {
+            ImGui::PushItemWidth(190);
+            bool changed=ImGui::Checkbox("Enable 3D Crop",&sceneFilter.cropEnabled);
+            int shape=static_cast<int>(sceneFilter.cropShape);
+            if(ImGui::Combo("Crop Shape",&shape,"Sphere\0Box (AABB)\0")){sceneFilter.cropShape=static_cast<CropShape>(shape);changed=true;}
+            ImGui::TextUnformatted("Crop Center (X / Y / Z)");
+            ImGui::SetNextItemWidth(-1);
+            changed|=ImGui::DragFloat3("##Crop Center",sceneFilter.cropCenter.data(),std::max(1e-4f,sceneStats.sceneR95*.001f),0,0,"%.4f");
+            if(ImGui::Button("Use Camera Target")){sceneFilter.cropCenter=viewport.camera.getCenter();changed=true;}
+            ImGui::SameLine();if(ImGui::Button("Focus Camera"))viewport.camera.setRotationCenter(sceneFilter.cropCenter);
+            float minimum=.02f*sceneStats.sceneR95,maximum=std::max(.1f,1.5f*sceneStats.sceneR95);
+            if(sceneFilter.cropShape==CropShape::Sphere)changed|=ImGui::SliderFloat("Crop Radius",&sceneFilter.cropRadius,minimum,maximum,"%.4f");
+            else {
+                changed|=ImGui::SliderFloat("Half Extent X",&sceneFilter.cropHalfExtents.x(),minimum,maximum,"%.4f");
+                changed|=ImGui::SliderFloat("Half Extent Y",&sceneFilter.cropHalfExtents.y(),minimum,maximum,"%.4f");
+                changed|=ImGui::SliderFloat("Half Extent Z",&sceneFilter.cropHalfExtents.z(),minimum,maximum,"%.4f");
+            }
+            ImGui::Checkbox("Show Crop Wireframe",&sceneFilter.showBounds);
+            ImGui::Separator();ImGui::TextUnformatted("Floater Filter");
+            changed|=ImGui::Checkbox("Max Splat Scale",&sceneFilter.scaleFilterEnabled);
+            changed|=ImGui::SliderFloat("Max Scale",&sceneFilter.maxSplatScale,.001f,std::max(sceneStats.sceneMaxScale99*2.f,.5f),"%.5f",ImGuiSliderFlags_Logarithmic);
+            changed|=ImGui::Checkbox("Min Opacity",&sceneFilter.opacityFilterEnabled);
+            changed|=ImGui::SliderFloat("Opacity Threshold",&sceneFilter.minOpacity,0.f,.95f,"%.3f");
+            if(ImGui::Button("Reset Filter")){sceneFilter=defaultFilter;changed=true;}
+            if(changed)applyFilter();
+            ImGui::PopItemWidth();
+        }
         ImGui::Text("Primitive Count: %zu", backend == 1 ? sampledData.size() : config.num_primitives);
         ImGui::Text("FPS: %.1f", ImGui::GetIO().Framerate);
         ImGui::Text("Render wall: %.2f ms | GPU: %.2f ms", renderMs, gpuMs);
@@ -222,21 +285,112 @@ class LiteViewer {
         if (!out) throw std::runtime_error("Cannot write capture");
         return pixels;
     }
+    void validateFilters(const std::filesystem::path& directory,std::ostream& validation) {
+        const auto saved=sceneFilter;const auto fixed=viewport.getViewMatrix();
+        const bool savedBounds=launch.benchmarkBounds;
+        verificationUI=true;
+        std::vector<std::pair<std::string,SceneFilterConfig>> cases;
+        auto base=saved;
+        if(!base.cropEnabled)base=defaultFilter;
+        auto f=base;f.cropEnabled=true;f.cropShape=CropShape::Sphere;
+        if(base.cropShape==CropShape::Box)f.cropRadius=base.cropHalfExtents.norm();
+        f.scaleFilterEnabled=f.opacityFilterEnabled=false;cases.push_back({"sphere",f});
+        f=base;f.cropEnabled=true;f.cropShape=CropShape::Box;f.scaleFilterEnabled=f.opacityFilterEnabled=false;cases.push_back({"box",f});
+        f=base;f.cropEnabled=false;f.scaleFilterEnabled=true;f.opacityFilterEnabled=false;cases.push_back({"scale",f});
+        f=base;f.cropEnabled=false;f.scaleFilterEnabled=false;f.opacityFilterEnabled=true;cases.push_back({"opacity",f});
+        f=base;f.cropEnabled=f.scaleFilterEnabled=f.opacityFilterEnabled=true;cases.push_back({"combined",f});
+        f=base;f.cropEnabled=true;f.cropShape=CropShape::Sphere;f.cropCenter.array()+=sceneStats.sceneR95*10000.f;
+        f.cropRadius=.001f;f.showBounds=false;cases.push_back({"empty",f});
+        std::ofstream counts(directory/"filter_cases.csv");counts<<"case,kept,sampled\n";
+        GLuint immutable=renderer->splatBuffer();
+        launch.benchmarkBounds=false;
+        for(const auto& item:cases) {
+            sceneFilter=item.second;applyFilter();size_t expected=0;
+            for(int i=0;i<sampledData.xyz.rows();++i)
+                if(passesFilter(sceneFilter,sampledData.xyz.row(i).transpose(),sampledData.scale.row(i).transpose(),sampledData.opacity(i)))++expected;
+            if(expected!=renderer->filterKeptCount())throw std::runtime_error("CPU filter count mismatch");
+            for(int i:renderer->activeIndices())if(!passesFilter(sceneFilter,sampledData.xyz.row(i).transpose(),sampledData.scale.row(i).transpose(),sampledData.opacity(i)))
+                throw std::runtime_error("Filtered index leaked");
+            counts<<item.first<<','<<expected<<','<<sampledData.size()<<'\n';
+            for(int selected=0;selected<2;++selected) {
+#ifndef LITEVIZ_HAS_CUDA
+                if(selected==1)break;
+#endif
+                switchBackend(selected);renderScene(true);
+                auto pixels=capture(directory/(item.first+(selected?"-cuda.ppm":"-opengl.ppm")));
+                if(item.first=="empty")for(size_t i=0;i<pixels.size();++i)
+                    if(pixels[i]!=static_cast<unsigned char>(clearColor[i%3]*255.f+.5f))throw std::runtime_error("Empty filter did not render background");
+                if(renderer->splatBuffer()!=immutable)throw std::runtime_error("Filter reallocated splat SSBO");
+                if(!viewport.getViewMatrix().isApprox(fixed))throw std::runtime_error("Filter changed camera");
+                if(glGetError()!=GL_NO_ERROR)throw std::runtime_error("GL error in filter cases");
+            }
+            renderer->cullOnce(viewport);
+            if(renderer->visibleCount()>expected)throw std::runtime_error("Frustum/filter intersection mismatch");
+            auto changed=sceneFilter;changed.minOpacity=.95f;changed.opacityFilterEnabled=true;renderer->setFilter(changed);
+            renderer->resetCulling();renderer->setFilter(sceneFilter);
+            if(renderer->visibleCount()!=expected)throw std::runtime_error("Reset culling lost filter");
+            validation<<item.first<<": predicate/count, both render paths, cull/filter/reset, immutable SSBO: PASS\n";
+        }
+        sceneFilter=defaultFilter;applyFilter();
+        if(sceneFilter.anyActive() || renderer->visibleCount()!=sampledData.size())throw std::runtime_error("Reset Filter did not restore all points");
+        for(int selected=0;selected<2;++selected) {
+#ifndef LITEVIZ_HAS_CUDA
+            if(selected==1)break;
+#endif
+            switchBackend(selected);renderScene(true);capture(directory/(selected?"reset-cuda.ppm":"reset-opengl.ppm"));
+        }
+        validation<<"Reset Filter restores defaults, all points, original raw CUDA path: PASS\n";
+        // Exercise real production UI/render paths with changing filter state each frame.
+        std::ofstream interaction(directory/"filter_interaction.csv");
+        interaction<<"backend,frames,mean_ms,p95_ms,fps\n";
+        for(int selected=0;selected<2;++selected) {
+#ifndef LITEVIZ_HAS_CUDA
+            if(selected==1)break;
+#endif
+            switchBackend(selected);std::vector<double> times;
+            launch.benchmarkBounds=true;
+            sceneFilter=cases[4].second;sceneFilter.showBounds=true;applyFilter();renderScene(true);
+            for(int i=0;i<180;++i) {
+                auto begin=Clock::now();float wave=.9f+.1f*std::sin(i*.1f);
+                sceneFilter=cases[4].second;
+                sceneFilter.showBounds=true;
+                sceneFilter.cropRadius*=wave;sceneFilter.cropHalfExtents*=wave;
+                sceneFilter.maxSplatScale*=wave;sceneFilter.minOpacity=std::min(.95f,sceneFilter.minOpacity+.02f*std::sin(i*.2f));
+                applyFilter();renderScene(true);configuration();glFinish();glfwSwapBuffers(window);glfwPollEvents();
+                times.push_back(milliseconds(begin,Clock::now()));
+            }
+            double total=0;for(double t:times)total+=t;std::sort(times.begin(),times.end());
+            interaction<<(selected?"CUDA":"OpenGL")<<','<<times.size()<<','<<total/times.size()<<','<<times[times.size()*95/100]<<','<<times.size()*1000/total<<'\n';
+            for(CropShape shape:{CropShape::Sphere,CropShape::Box}) {
+                sceneFilter=cases[4].second;sceneFilter.cropShape=shape;sceneFilter.showBounds=true;applyFilter();
+                launch.benchmarkBounds=false;renderScene(true);auto clean=capture(directory/"overlay-clean-before.ppm");
+                launch.benchmarkBounds=true;renderScene(true);configuration();glFinish();
+                capture(directory/(std::string(selected?"cuda":"opengl")+(shape==CropShape::Sphere?"-sphere-bounds-ui.ppm":"-box-bounds-ui.ppm")));
+                launch.benchmarkBounds=false;renderScene(true);auto restored=capture(directory/"overlay-clean-after.ppm");
+                if(clean!=restored)throw std::runtime_error("Bounds overlay leaked GL state");
+            }
+            if(!viewport.getViewMatrix().isApprox(fixed))throw std::runtime_error("UI filter sweep moved camera");
+            if(glGetError()!=GL_NO_ERROR)throw std::runtime_error("GL error in filter interaction");
+        }
+        verificationUI=false;sceneFilter=saved;applyFilter();launch.benchmarkBounds=savedBounds;
+        validation<<"Live filter sweeps + sphere/box wireframe UI, overlay GL state restoration, shared camera: PASS\n";
+    }
     void benchmark(const std::filesystem::path& directory) {
+        benchmarkRunning=true;
         std::filesystem::create_directories(directory);
-        sampleRatio = 1.f; config.depth_sort = true; config.vsync = false; glfwSwapInterval(0); applySampling();
+        sampleRatio = launch.sampleSet?launch.sampleRatio:1.f; config.depth_sort = true; config.vsync = false; glfwSwapInterval(0); applySampling();
         // Fit the small test scene once, then freeze this pose for both backends.
         std::vector<float> distances; distances.reserve(fullData.size());
         Eigen::Vector3f center = viewport.camera.getCenter();
         for (int i = 0; i < fullData.xyz.rows(); ++i) distances.push_back((fullData.xyz.row(i).transpose()-center).norm());
         auto quantile = distances.begin() + distances.size()*95/100;
         std::nth_element(distances.begin(), quantile, distances.end());
-        viewport.camera.setDistance(std::max(.5f, *quantile*2.5f));
+        if(!launch.cameraSet)viewport.camera.setDistance(std::max(.5f, *quantile*2.5f));
         auto fixedView = viewport.getViewMatrix();
         std::ofstream cameraFile(directory / "camera.txt");
         cameraFile << "view (row print, column-major in memory):\n" << fixedView << "\nposition: " << viewport.camera.getPosition().transpose() << "\n";
         std::ofstream csv(directory / "benchmark.csv");
-        csv << "backend,width,height,points,ratio,sh,scale,fov,frames,fps,frame_ms,render_wall_ms,gpu_ms,presentation\n";
+        csv << "backend,width,height,points,ratio,sh,scale,fov,frames,fps,frame_ms,render_wall_ms,gpu_ms,presentation,visible\n";
         std::vector<unsigned char> reference;
         for (int selected = 0; selected < 2; ++selected) {
 #ifndef LITEVIZ_HAS_CUDA
@@ -259,8 +413,8 @@ class LiteViewer {
             if (selected == 1) presentation = cudaRenderer->usesInterop() ? "PBO interop" : "pinned staging";
 #endif
             csv << (selected == 0 ? "OpenGL" : "CUDA") << ',' << viewport.frameBufferSize.x() << ',' << viewport.frameBufferSize.y()
-                << ',' << sampledData.size() << ",1,3,1,60," << frames << ',' << frames*1000/framesMs << ',' << framesMs/frames
-                << ',' << walls/frames << ',' << gpu/frames << ',' << presentation << '\n';
+                << ',' << sampledData.size() << ',' << sampleRatio << ",3,1,60," << frames << ',' << frames*1000/framesMs << ',' << framesMs/frames
+                << ',' << walls/frames << ',' << gpu/frames << ',' << presentation << ',' << keptCount() << '\n';
             if (selected == 0) reference = pixels;
             else {
                 double squared = 0, absolute = 0; size_t changed = 0;
@@ -274,6 +428,7 @@ class LiteViewer {
             if (!viewport.getViewMatrix().isApprox(fixedView)) throw std::runtime_error("Camera changed during backend switch");
         }
         std::ofstream validation(directory / "validation.txt");
+        const auto filterBeforeValidation=sceneFilter;
         for (int selected = 0; selected < 2; ++selected) {
 #ifndef LITEVIZ_HAS_CUDA
             if (selected == 1) break;
@@ -307,12 +462,14 @@ class LiteViewer {
             }
             viewport.frameBufferSize.setZero(); renderScene(true); updateWindowSize();
             for (float ratio : {.25f, 1.f}) { sampleRatio = ratio; applySampling(); renderScene(true); }
+            if(sceneFilter!=filterBeforeValidation)throw std::runtime_error("Filter settings changed on resample");
             if (!viewport.getViewMatrix().isApprox(fixedView)) throw std::runtime_error("Camera changed on resample");
             if (glGetError() != GL_NO_ERROR) throw std::runtime_error("OpenGL error in validation");
             validation << (selected ? "CUDA" : "OpenGL") << ": SH0..3, scale 0.5/1.5, background, FoV 35/90, resize 960x540/1280x720, zero framebuffer, resample .25/1, ImGui draw + captured mouse callbacks: PASS\n";
         }
         config.render_mode = RenderConfig::COLOR_SH_3;
         validation << "Shared view matrix unchanged across switch/resample: PASS\n";
+        if(launch.verifyFilters)validateFilters(directory,validation);
         std::cout << "Benchmark and validation saved to " << directory.string() << "\n";
     }
     static void mouseButtonCallback(GLFWwindow* w, int button, int action, int) {
@@ -337,7 +494,16 @@ class LiteViewer {
 public:
     LiteViewer(std::string title, int width, int height) : title(std::move(title)), viewport(width,height) { viewer = this; }
     ~LiteViewer() { shutdown(); if (viewer == this) viewer = nullptr; }
-    void initialize(const GaussianData& data) { fullData = data; }
+    void initialize(const GaussianData& data,const ViewerOptions& options=ViewerOptions{}) {
+        fullData=data;launch=options;
+        sceneStats=SceneFilterStats::from(fullData);defaultFilter=sceneStats.defaults();sceneFilter=defaultFilter;
+        if(options.cropSet){sceneFilter.cropEnabled=true;sceneFilter.cropShape=options.filter.cropShape;sceneFilter.cropCenter=options.filter.cropCenter;
+            sceneFilter.cropRadius=options.filter.cropRadius;sceneFilter.cropHalfExtents=options.filter.cropHalfExtents;}
+        if(options.scaleSet){sceneFilter.scaleFilterEnabled=true;sceneFilter.maxSplatScale=options.filter.maxSplatScale;}
+        if(options.opacitySet){sceneFilter.opacityFilterEnabled=true;sceneFilter.minOpacity=options.filter.minOpacity;}
+        if(options.noBounds)sceneFilter.showBounds=false;
+        if(options.sampleSet)sampleRatio=options.sampleRatio;
+    }
     int run(const std::string& benchmarkDirectory = "", bool staging = false) {
         forceStaging = staging;
         if (!init()) { std::cerr << "Failed to initialize LiteViz\n"; return 1; }

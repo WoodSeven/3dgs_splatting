@@ -45,7 +45,7 @@ struct DeviceBuffer {
 }
 
 struct CudaRenderer::Impl {
-    DeviceBuffer means, rotations, scales, opacities, sh, parameters;
+    DeviceBuffer means, rotations, scales, opacities, sh, parameters, filteredMeans;
     DeviceBuffer geometry, binning, image, output, rgba;
     cudaGraphicsResource* resource = nullptr;
     unsigned char* host = nullptr;
@@ -158,12 +158,20 @@ void CudaRenderer::render(const CudaFrame& f) {
     check(cudaEventRecord(p.start), "Record start");
     p.parameters.upload(params, 38);
     float* d = p.parameters.floats();
+    const float* means=p.means.floats();
+    if(filterActive(f.filter)) {
+        p.filteredMeans.reserve(size_t(p.count)*3*sizeof(float));
+        applyFilterToMeans(p.count,p.means.floats(),p.scales.floats(),p.opacities.floats(),
+                           d,d+32,f.filter,p.filteredMeans.floats());
+        check(cudaGetLastError(),"Filter means");
+        means=p.filteredMeans.floats();
+    }
     CudaRasterizer::Rasterizer::forward(
         [&](size_t n) { return p.geometry.reserve(n); },
         [&](size_t n) { return p.binning.reserve(n); },
         [&](size_t n) { return p.image.reserve(n); },
         p.count, std::clamp(f.degree, 0, p.maxDegree), 16, d + 35, f.width, f.height,
-        p.means.floats(), p.sh.floats(), nullptr, p.opacities.floats(), p.scales.floats(), f.scale,
+        means, p.sh.floats(), nullptr, p.opacities.floats(), p.scales.floats(), f.scale,
         p.rotations.floats(), nullptr, d, d + 16, d + 32, f.tanX, f.tanY, false, p.output.floats());
     check(cudaGetLastError(), "Official forward rasterizer");
     void* destination = p.rgba.ptr;

@@ -176,3 +176,8 @@ $env:TORCH_HOME='F:/3DGS/torch-cache'
 最终审计：100 个本地文档/图表链接有效；14 个测试视图的 7k/30k GT 逐像素一致；视频与全部 120 张选中输入哈希不变；原训练环境关键导入及查看器源码不变；正式训练、评测及两个原始查看器基准均正常退出。审计记录保存在 `repro_work/video_to_3dgs/final_audit.json`。
 
 完整数据：[all_metrics.json](video_repro/all_metrics.json)；[training_metrics.csv](video_repro/training_metrics.csv)；[per_view_metrics.csv](video_repro/per_view_metrics.csv)；[viewer_metrics.csv](video_repro/viewer_metrics.csv)；[frame_selection.csv](video_repro/frame_selection.csv)。原始重投影变换与全部运行命令保留于本地 `repro_work/video_to_3dgs/`，不依赖报告里的四舍五入值。
+
+<!-- crop-filter-validation -->
+## 后续裁剪功能验收
+
+本文保留该阶段原始数据。正式 viewer 后续新增 `--camera`、Sphere/AABB、scale/opacity 筛选及双后端线框；当前小黄鸡同视角前后对比、Release ON/OFF 与边界检查见 [CROP_FILTER_VALIDATION.md](CROP_FILTER_VALIDATION.md)。

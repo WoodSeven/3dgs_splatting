@@ -1,0 +1,173 @@
+{
+  "date_local": "2026-12-10 Asia/Shanghai",
+  "base_commit": "39374d0e543fee0d7784c233b541ebc33a71bb33",
+  "gpu": "NVIDIA GeForce RTX 3050 Laptop GPU, 4 GB, sm_86",
+  "driver": "522.06",
+  "cuda": "11.8.89",
+  "compiler": "Visual Studio 2019 / MSVC 14.29.30133",
+  "cmake": "3.22.6",
+  "original_ply_sha256": "2182e19e2f713fc714ccc0f57f3e63051a1f4fbc2ab6905137d817609b6af88f",
+  "source_sha256": {
+    "app/main.cpp": "f5206fae1b757539820020d1236b21b3405ef3e65f0df143ae12d77c3172825d",
+    "liteviz/filter.h": "ff719ae74b21c04656837ef77236973223f3f61df40a857c3caa9ce0e519df19",
+    "liteviz/bounds_renderer.h": "101409884b58234160ac1fb6c4869c3a28f4c9c1777154c21c12a1e3f6bcad0f",
+    "liteviz/cuda_backend.h": "b4f52e798b846b95368bb2d4c0a1b4188f4ffa38c33c01a2370a531c88bd048b",
+    "liteviz/cuda_interop_kernels.cu": "deaa7e5dfd970d72075888265f004892401dfa7bb8875a014ec8a5faeeb370dc",
+    "liteviz/cuda_renderer.cpp": "7a4becc1d70dcfad9c41cd9fcd2ae1a9378299804db193f6c86d200ce585afbf",
+    "liteviz/renderer.h": "bac4231677256b57ebb9b156a05d0f116891c12c2f1ba86e1504519848113284",
+    "liteviz/viewer.h": "6aa3fccce7cd1d5a7ef4dc84df14b2a277a06658000ce8c2181b08faac4843a4",
+    "liteviz/shaders/draw_bounds.vert": "207257c812886c49b06c0503e1098ed01c193da705a281484914d03d40456886",
+    "liteviz/shaders/draw_bounds.frag": "a399fb5c739abd910fabbee29aa51b8a8acefdeb403377d93f38bfcc15853419"
+  },
+  "binary_sha256": {
+    "build/Release/viewer.exe": "5d2bb80d6cd2de7f171101147612dae269fbbd2f965d451f9e99193ed112d100",
+    "out/opengl-release/Release/viewer.exe": "5bab19a9189ae389cd60c4ee9d3b3556c0f4a7c599fb40106f216ac1ab4729e9"
+  },
+  "builds": [
+    {
+      "command": "cmake --preset vcpkg-local",
+      "exit_code": 0
+    },
+    {
+      "command": "cmake --build --preset vcpkg-local-release",
+      "exit_code": 0
+    },
+    {
+      "command": "cmake --preset vcpkg-local -B out/opengl-release -T host=x64 -DLITEVIZ_ENABLE_CUDA=OFF -U Z_VCPKG_PWSH_PATH -U Z_VCPKG_POWERSHELL_PATH",
+      "exit_code": 0
+    },
+    {
+      "command": "cmake --build out/opengl-release --config Release --target viewer",
+      "exit_code": 0
+    }
+  ],
+  "runs": [
+    {
+      "name": "final_before",
+      "command": [
+        "F:\\3DGS\\liteviz-gs\\build\\Release\\viewer.exe",
+        "F:\\3DGS\\gaussian-splatting\\output\\custom_video\\point_cloud\\iteration_30000\\point_cloud.ply",
+        "--benchmark",
+        "F:\\3DGS\\repro_work\\crop_filter\\final_before",
+        "--camera",
+        "0.3136205739,0.9828469573,-0.6509062612,3.4060295249,-23.0130604844,42.7714652295",
+        "--sample-ratio",
+        "1",
+        "--no-bounds"
+      ],
+      "exit_code": 0,
+      "wall_seconds": 11.81471959999908,
+      "max_sampled_gpu_MiB": 478
+    },
+    {
+      "name": "final_box",
+      "command": [
+        "F:\\3DGS\\liteviz-gs\\build\\Release\\viewer.exe",
+        "F:\\3DGS\\gaussian-splatting\\output\\custom_video\\point_cloud\\iteration_30000\\point_cloud.ply",
+        "--benchmark",
+        "F:\\3DGS\\repro_work\\crop_filter\\final_box",
+        "--camera",
+        "0.3136205739,0.9828469573,-0.6509062612,3.4060295249,-23.0130604844,42.7714652295",
+        "--sample-ratio",
+        "1",
+        "--no-bounds",
+        "--crop-box",
+        "-0.1,1.05,-0.1,0.7,1.15,0.7",
+        "--max-scale",
+        "0.12",
+        "--min-opacity",
+        "0.08",
+        "--verify-filters"
+      ],
+      "exit_code": 0,
+      "wall_seconds": 13.70884450000085,
+      "max_sampled_gpu_MiB": 386
+    },
+    {
+      "name": "final_sphere",
+      "command": [
+        "F:\\3DGS\\liteviz-gs\\build\\Release\\viewer.exe",
+        "F:\\3DGS\\gaussian-splatting\\output\\custom_video\\point_cloud\\iteration_30000\\point_cloud.ply",
+        "--benchmark",
+        "F:\\3DGS\\repro_work\\crop_filter\\final_sphere",
+        "--camera",
+        "0.3136205739,0.9828469573,-0.6509062612,3.4060295249,-23.0130604844,42.7714652295",
+        "--sample-ratio",
+        "1",
+        "--no-bounds",
+        "--crop-sphere",
+        "-0.1,1.05,-0.1,1.4",
+        "--max-scale",
+        "0.12",
+        "--min-opacity",
+        "0.08"
+      ],
+      "exit_code": 0,
+      "wall_seconds": 8.185956400000578,
+      "max_sampled_gpu_MiB": 349
+    },
+    {
+      "name": "final_scale",
+      "command": [
+        "F:\\3DGS\\liteviz-gs\\build\\Release\\viewer.exe",
+        "F:\\3DGS\\gaussian-splatting\\output\\custom_video\\point_cloud\\iteration_30000\\point_cloud.ply",
+        "--benchmark",
+        "F:\\3DGS\\repro_work\\crop_filter\\final_scale",
+        "--camera",
+        "0.3136205739,0.9828469573,-0.6509062612,3.4060295249,-23.0130604844,42.7714652295",
+        "--sample-ratio",
+        "1",
+        "--no-bounds",
+        "--max-scale",
+        "0.12"
+      ],
+      "exit_code": 0,
+      "wall_seconds": 9.830429300000105,
+      "max_sampled_gpu_MiB": 373
+    },
+    {
+      "name": "final_opacity",
+      "command": [
+        "F:\\3DGS\\liteviz-gs\\build\\Release\\viewer.exe",
+        "F:\\3DGS\\gaussian-splatting\\output\\custom_video\\point_cloud\\iteration_30000\\point_cloud.ply",
+        "--benchmark",
+        "F:\\3DGS\\repro_work\\crop_filter\\final_opacity",
+        "--camera",
+        "0.3136205739,0.9828469573,-0.6509062612,3.4060295249,-23.0130604844,42.7714652295",
+        "--sample-ratio",
+        "1",
+        "--no-bounds",
+        "--min-opacity",
+        "0.08"
+      ],
+      "exit_code": 0,
+      "wall_seconds": 9.515880499999184,
+      "max_sampled_gpu_MiB": 403
+    },
+    {
+      "name": "final_gl",
+      "command": [
+        "F:\\3DGS\\liteviz-gs\\out\\opengl-release\\Release\\viewer.exe",
+        "F:\\3DGS\\gaussian-splatting\\output\\custom_video\\point_cloud\\iteration_30000\\point_cloud.ply",
+        "--benchmark",
+        "F:\\3DGS\\repro_work\\crop_filter\\final_gl",
+        "--camera",
+        "0.3136205739,0.9828469573,-0.6509062612,3.4060295249,-23.0130604844,42.7714652295",
+        "--sample-ratio",
+        "1",
+        "--no-bounds",
+        "--crop-box",
+        "-0.1,1.05,-0.1,0.7,1.15,0.7",
+        "--max-scale",
+        "0.12",
+        "--min-opacity",
+        "0.08",
+        "--verify-filters"
+      ],
+      "exit_code": 0,
+      "wall_seconds": 7.920560900001874,
+      "max_sampled_gpu_MiB": 150
+    }
+  ],
+  "demo_command": "& F:/3DGS/liteviz-gs/build/Release/viewer.exe F:/3DGS/gaussian-splatting/output/custom_video/point_cloud/iteration_30000/point_cloud.ply --sample-ratio 1 --camera \"0.3136205739,0.9828469573,-0.6509062612,3.4060295249,-23.0130604844,42.7714652295\" --crop-box \"-0.1,1.05,-0.1,0.7,1.15,0.7\" --max-scale 0.12 --min-opacity 0.08 --no-bounds"
+}

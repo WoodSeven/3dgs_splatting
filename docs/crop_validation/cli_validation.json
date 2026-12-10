@@ -1,0 +1,57 @@
+[
+  {
+    "args": [
+      "--crop-sphere",
+      "0,0,0,nan"
+    ],
+    "exit_code": 1,
+    "error": "LiteViz: Expected finite comma-separated numbers: 0,0,0,nan"
+  },
+  {
+    "args": [
+      "--crop-box",
+      "0,0,0,1,1"
+    ],
+    "exit_code": 1,
+    "error": "LiteViz: Wrong number of values: 0,0,0,1,1"
+  },
+  {
+    "args": [
+      "--max-scale",
+      "-1"
+    ],
+    "exit_code": 1,
+    "error": "LiteViz: Scale must be nonnegative"
+  },
+  {
+    "args": [
+      "--min-opacity",
+      "1.01"
+    ],
+    "exit_code": 1,
+    "error": "LiteViz: Opacity must be in [0,1]"
+  },
+  {
+    "args": [
+      "--sample-ratio",
+      "0"
+    ],
+    "exit_code": 1,
+    "error": "LiteViz: Sampling ratio must be in (0,1]"
+  },
+  {
+    "args": [
+      "--camera",
+      "0,0,0,1,0,90"
+    ],
+    "exit_code": 1,
+    "error": "LiteViz: Camera distance must be positive and pitch in [-85,85]"
+  },
+  {
+    "args": [
+      "--verify-filters"
+    ],
+    "exit_code": 1,
+    "error": "LiteViz: --verify-filters requires --benchmark"
+  }
+]

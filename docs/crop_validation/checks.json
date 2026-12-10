@@ -1,0 +1,75 @@
+{
+  "original_ply_sha256": "2182e19e2f713fc714ccc0f57f3e63051a1f4fbc2ab6905137d817609b6af88f",
+  "original_ply_unchanged": true,
+  "camera_files_identical": true,
+  "stitch_opengl": {
+    "mae_255": 0.0,
+    "psnr_db": null,
+    "exact": true,
+    "changed_channels": 0,
+    "max_error": 0.0
+  },
+  "reset_opengl": {
+    "mae_255": 8.680555555555556e-06,
+    "psnr_db": 98.74532839955103,
+    "exact": false,
+    "changed_channels": 24,
+    "max_error": 1.0
+  },
+  "empty_opengl": {
+    "visible": 0,
+    "all_rgb_51": true
+  },
+  "stitch_cuda": {
+    "mae_255": 0.0,
+    "psnr_db": null,
+    "exact": true,
+    "changed_channels": 0,
+    "max_error": 0.0
+  },
+  "reset_cuda": {
+    "mae_255": 0.0,
+    "psnr_db": null,
+    "exact": true,
+    "changed_channels": 0,
+    "max_error": 0.0
+  },
+  "empty_cuda": {
+    "visible": 0,
+    "all_rgb_51": true
+  },
+  "pure_gl_matches_dual_gl": {
+    "mae_255": 0.0,
+    "psnr_db": null,
+    "exact": true,
+    "changed_channels": 0,
+    "max_error": 0.0
+  },
+  "cpu_gpu_mask_checks_passed": 42,
+  "invalid_cli_cases_passed": 7,
+  "upstream_worktree_diff": "",
+  "v02_v04_render_sources_identical": true,
+  "pure_gl_no_cuda_dll_imports": true,
+  "bounds_shaders_deployed": {
+    "build/Release/liteviz/shaders/draw_bounds.vert": "207257c812886c49b06c0503e1098ed01c193da705a281484914d03d40456886",
+    "build/Release/liteviz/shaders/draw_bounds.frag": "a399fb5c739abd910fabbee29aa51b8a8acefdeb403377d93f38bfcc15853419",
+    "out/opengl-release/Release/liteviz/shaders/draw_bounds.vert": "207257c812886c49b06c0503e1098ed01c193da705a281484914d03d40456886",
+    "out/opengl-release/Release/liteviz/shaders/draw_bounds.frag": "a399fb5c739abd910fabbee29aa51b8a8acefdeb403377d93f38bfcc15853419"
+  },
+  "live_180_frames_including_bounds_ui_sync": [
+    {
+      "backend": "OpenGL",
+      "frames": "180",
+      "mean_ms": "10.535",
+      "p95_ms": "13.8756",
+      "fps": "94.9212"
+    },
+    {
+      "backend": "CUDA",
+      "frames": "180",
+      "mean_ms": "9.18486",
+      "p95_ms": "13.1814",
+      "fps": "108.875"
+    }
+  ]
+}

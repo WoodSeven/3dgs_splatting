@@ -1,7 +1,7 @@
 # LiteViz-GS
 
 基于 C++17、OpenGL 4.3 与可选 CUDA 11.8 的轻量化 **3D Gaussian Splatting (3DGS)** 桌面可视化查看器。
-本项目基于开源 [panxkun/liteviz-gs](https://github.com/panxkun/liteviz-gs) 二次开发，完成了 Windows (MSVC + vcpkg) 工程适配，并扩展了坐标系转换、运行时点云随机下采样、轨道相机控制、手动/逐帧深度排序与视锥剔除等功能。
+本项目基于开源 [panxkun/liteviz-gs](https://github.com/panxkun/liteviz-gs) 二次开发，完成了 Windows (MSVC + vcpkg) 工程适配，并扩展了坐标系转换、运行时点云随机下采样、轨道相机控制、手动/逐帧深度排序与视锥剔除、双后端空间裁剪和漂浮物滤波等功能。
 
 <div align="center">
 <table>
@@ -70,15 +70,18 @@ liteviz-gs/
 │   ├── dataloader.h             # PLY 解析、Z-up->Y-up 转换、随机下采样、TBB 排序函数
 │   ├── viewport.h               # 轨道相机（CameraMotion）、视图/投影矩阵
 │   ├── renderer.h               # OpenGL VAO/VBO/SSBO 管理、渲染循环、TBB 排序与视锥剔除
+│   ├── filter.h                 # 共享 Sphere/AABB/激活尺度/不透明度谓词与场景分位数默认值
+│   ├── bounds_renderer.h        # 双后端 GL_LINES 线框与 GL 状态恢复
 │   ├── cuda_backend.h           # viewer 与 liteviz_cuda 静态库之间的纯 C++ POD 接口
 │   ├── cuda_renderer.{h,cpp}    # 官方 CUDA Tile-based 光栅化器封装、矩阵桥接与 PBO 互操作
-│   ├── cuda_interop_kernels.cu  # 平面 [3,H,W] float -> Y 翻转 RGBA8 转换内核
+│   ├── cuda_interop_kernels.cu  # 平面 [3,H,W] float -> Y 翻转 RGBA8 与有限坐标 masked-means 滤波内核
 │   ├── viewer.h                 # GLFW 4.3 窗口、输入回调、Dear ImGui 双后端控制面板与基准 runner
 │   ├── shader.h                 # GLSL 编译链接与 Uniform 封装
 │   ├── resources.h              # 便携式着色器与字体相对路径解析
 │   ├── utils.h                  # Timer 计时工具
 │   ├── shaders/
 │   │   ├── draw_splat.{vert,frag}  # 3D->2D EWA 协方差投影、SH 着色与高斯片元衰减
+│   │   ├── draw_bounds.{vert,frag} # 12 边 Box / 三个大圆 Sphere 的线框着色器
 │   │   └── draw_quad.{vert,frag}   # CUDA 渲染输出全屏四边形 Blit 着色器
 │   └── assets/
 │       └── JetBrainsMono-Regular.ttf
@@ -91,6 +94,9 @@ liteviz-gs/
 │   ├── CUDA_BACKEND_VALIDATION.md     # CUDA 双后端构建与同视角性能验收报告
 │   ├── TRAINING_REPRO_VALIDATION.md   # 官方 3DGS 训练复现、SH 消融与闭环验收报告
 │   ├── VIDEO_TO_3DGS_VALIDATION.md   # 自拍视频、SfM/Z-up、训练评测与双后端闭环报告
+│   ├── CROP_FILTER_VALIDATION.md # 小黄鸡同视角裁剪前后、性能、边界和线框验收
+│   ├── TASK_CROP_AND_FILTER.md   # 实时裁剪与漂浮物滤波任务书
+│   ├── crop_validation/         # 轻量 PNG/CSV/JSON 验收证据
 │   ├── TASK_CUDA_BACKEND.md           # CUDA 双后端工程任务书
 │   ├── TASK_TRAINING_REPRO.md         # 官方训练复现工程任务书
 │   ├── TASK_VIDEO_TO_3DGS.md          # 自拍视频 COLMAP + 3DGS 重建任务书
@@ -215,3 +221,34 @@ cmake --build --preset vcpkg-env-release
 视频、COLMAP、训练环境和模型位于本仓库之外；目录分工见 [工作区导航](../README.md)。普通交互默认采样 0.10，可在面板设为 1.00 后 Resample；切换两后端共用相机。帧率、显存和后端 PSNR/MAE 以本次报告中的实测表为准。
 
 整体自动基准会把桌面和背景纳入取景，主体偏小。报告另附完整原始 PLY 的固定主体近景，以及仓库外复用原渲染实现的近景交互验证工具；它与原始 `viewer.exe` 的性能基准分别标注。
+
+<!-- crop-filter-validation -->
+## 双后端实时空间裁剪与漂浮物滤波
+
+展开 **Spatial Crop & Floater Filter**，开启 `Enable 3D Crop` 后选 Sphere 或 Box (AABB)。中心使用查看器 Y-up 世界坐标；Sphere 调半径，Box 分别调 Half Extent X/Y/Z（半尺寸）。`Use Camera Target` 把中心移到当前轨道目标，`Focus Camera` 把轨道目标移到裁剪中心。`Show Crop Wireframe` 控制青色线框，默认开启。
+
+`Max Splat Scale` 保留激活尺度 `max(sx,sy,sz) <= 阈值` 的点；`Min Opacity` 保留 sigmoid 激活不透明度 `>= 阈值` 的点。所有开启的条件取交集。默认全部关闭，`Reset Filter` 恢复场景分位数默认值并关闭筛选。面板可滚动，较低位置的尺度/不透明度控件可向下滚动查看。重采样与切换后端保留筛选参数、相机和观察角度，PLY 不变。
+
+`Visible Primitives: kept / sampled` 显示当前采样集合的保留数：OpenGL 含手动 Cull Once 的交集，CUDA 是自动视锥/像素覆盖剔除之前的筛选数量；二者都不是屏幕上实际贡献像素的点数。
+
+| CLI 参数 | 含义 |
+| --- | --- |
+| `--crop-sphere cx,cy,cz,r` | 启用 Y-up 球形裁剪（半径非负） |
+| `--crop-box cx,cy,cz,hx,hy,hz` | 启用 Y-up AABB（非负半尺寸） |
+| `--max-scale s` | 启用最大激活尺度阈值，s ≥ 0 |
+| `--min-opacity o` | 启用最小激活不透明度，o ∈ [0,1] |
+| `--no-bounds` | 隐藏线框，适合纯净演示画面 |
+| `--sample-ratio r` | 启动采样比例，r ∈ (0,1]；普通启动默认 0.1，基准默认 1 |
+| `--camera tx,ty,tz,distance,yaw,pitch` | 轨道目标、距离与角度（度），固定主体近景 |
+| `--benchmark-bounds` | 显式允许基准中出现线框，通常不要用于无叠加像素对比 |
+| `--verify-filters` | 配合 `--benchmark` 输出六种筛选/零点、Reset、frustum 和 180 帧原生 UI 验收 |
+
+小黄鸡推荐命令（PowerShell，直接使用正式 Release 程序；左键拖动旋转、右键平移、滚轮缩放，面板可切换 OpenGL / CUDA）：
+
+```powershell
+& F:/3DGS/liteviz-gs/build/Release/viewer.exe F:/3DGS/gaussian-splatting/output/custom_video/point_cloud/iteration_30000/point_cloud.ply --sample-ratio 1 --camera "0.3136205739,0.9828469573,-0.6509062612,3.4060295249,-23.0130604844,42.7714652295" --crop-box "-0.1,1.05,-0.1,0.7,1.15,0.7" --max-scale 0.12 --min-opacity 0.08 --no-bounds
+```
+
+去掉 `--no-bounds` 可显示线框。`Reset Filter` 恢复背景作同视角前后对比；裁剪以中心为准，会保留部分高斯尾部和底座下方的小片桌面。完整指标与限制见 [CROP_FILTER_VALIDATION.md](docs/CROP_FILTER_VALIDATION.md)，原始复现日志在 `../repro_work/crop_filter/`。
+
+![相同相机：裁剪前后与双后端](docs/crop_validation/before_after.png)

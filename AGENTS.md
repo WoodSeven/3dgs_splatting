@@ -19,14 +19,17 @@ This file provides concise, authoritative context for AI coding assistants worki
 ## 2. Repository Map & Search Scope
 
 **Author-owned code (search & edit here):**
-- `app/main.cpp` — Entrypoint, CLI argument handling (`--benchmark`, `--force-staging`), portable resource root detection, launches `LiteViewer`
+- `app/main.cpp` — Entrypoint, CLI argument handling (`--benchmark`, `--force-staging`, crop/filter/sample/camera presets, `--verify-filters`), portable resource root detection, launches `LiteViewer`
 - `liteviz/dataloader.h` — `GaussianData`, `tinyply` loader, Z-up→Y-up conversion, random downsampling, `tbb::parallel_sort`
 - `liteviz/viewport.h` — `Viewport` & spherical orbit `CameraMotion`, view/projection matrices
-- `liteviz/renderer.h` — `RenderConfig`, OpenGL `Renderer`, VAO/VBO/SSBO lifecycle, TBB depth sorting (`_indexDirty`), CPU frustum culling
+- `liteviz/renderer.h` — `RenderConfig`, OpenGL `Renderer`, VAO/VBO/SSBO lifecycle, TBB depth sorting (`_indexDirty`), CPU frustum culling and cached crop/filter index intersection
 - `liteviz/cuda_backend.h` — Plain C++ POD interface between `viewer` and `liteviz_cuda` static library
 - `liteviz/cuda_renderer.{h,cpp}` — `CudaRenderer`, row-major upload, OpenGL→3DGS camera bridge (`F = diag(1,-1,-1,1)`), CUDA–GL PBO interop + pinned-host fallback
-- `liteviz/cuda_interop_kernels.cu` — Planar `[3, H, W]` float → Y-flipped `uchar4` RGBA8 conversion kernel
+- `liteviz/cuda_interop_kernels.cu` — Planar `[3, H, W]` float → Y-flipped `uchar4` RGBA8 conversion and finite masked-means filter kernels
 - `liteviz/viewer.h` — `LiteViewer`, GLFW 4.3 Core window/callbacks, Dear ImGui dual-backend panel, runtime resampling & benchmark runner
+- `liteviz/filter.h` — Shared filter config, CPU/CUDA inclusive predicate adapter, full-scene median/quantile auto-ranging
+- `liteviz/bounds_renderer.h` — Lazy state-isolated GL_LINES bounds overlay for both backends
+- `liteviz/shaders/draw_bounds.{vert,frag}` — GLSL 430 bounds clip transform and cyan line color
 - `liteviz/shader.h` — GLSL compile/link wrapper and uniform cache
 - `liteviz/resources.h` — Portable shader/font path resolution (`<exe_dir>/liteviz/...` → `./liteviz/...` → `RESOURCE_DIR`)
 - `liteviz/utils.h` — `Timer`
@@ -95,4 +98,16 @@ cmake --build out/opengl-release --config Release --target viewer
 - Scripts and raw alignment proofs: `../repro_work/video_to_3dgs/`; final dataset `../datasets/custom_video/`, including `sparse/0_raw` and Z-up `sparse/0`; train `../gaussian-splatting/output/custom_video`; native results `../gaussian-splatting/output/viewer/custom_video_{7000,30000}`.
 - For this real-video dataset preserve black default background, `--eval --data_device cpu -r 1`, CUDA11.8/cu118, single shared camera and pre-training rigid Z-up alignment. Do not rerun alignment over aligned files or upgrade the venv.
 - Geometry and dual-backend parity checks are separate from official held-out GT quality. Current Z-up→Y-up loader does not rotate SH coefficients; do not claim physically exact SH basis equivalence with the training renderer.
-- The whole-scene benchmark camera includes background and makes the toy small. Supplemental closeup uses the original full PLY and an external `repro_work/video_to_3dgs/closeup.cpp` harness (access-only viewer header copy, same render implementations/static library). Keep its fixed-camera images separate from original viewer.exe benchmark timing. The active viewer sources are unchanged.
+- The whole-scene benchmark camera includes background and makes the toy small. Supplemental closeup uses the original full PLY and an external `repro_work/video_to_3dgs/closeup.cpp` harness (access-only viewer header copy, same render implementations/static library). Keep its fixed-camera images separate from original viewer.exe benchmark timing. That historical video task did not change viewer sources; the crop/filter task below adds a production `--camera` preset and supersedes the need for a separate closeup harness.
+
+<!-- crop-filter-validation -->
+## 7. Spatial Crop & Floater Filter Contract
+
+- [CROP_FILTER_VALIDATION.md](docs/CROP_FILTER_VALIDATION.md) and [TASK_CROP_AND_FILTER.md](docs/TASK_CROP_AND_FILTER.md) document Phase 1–5 and native evidence; lightweight assets are in `docs/crop_validation/`, raw helpers/logs in `../repro_work/crop_filter/`.
+- `SceneFilterConfig` is the single viewer state. Use activated scale/opacity and **Y-up** positions. Keep iff all enabled inclusive Sphere/AABB/scale/opacity tests pass. CPU and device use the shared POD predicate in `cuda_backend.h`; explicit rounded multiply/add avoids FMA boundary drift without changing official rasterizer compiler flags.
+- Full-data per-axis median, distance R50/R95 and activated-scale q99/absolute max are computed once on load. All flags default OFF; Reset Filter restores those scene defaults. Preserve settings on resample/backend switch.
+- Never rewrite GL splat SSBO or CUDA raw means on a slider drag. GL rebuilds only active indices when filter parameters change, composed with an independent Cull Once result. Zero indices skip upload/draw. CUDA allocates reusable filteredMeans lazily, then hides rejected centers at `camera - 10 * forward3dgs`, where forward is column-major view row 2 (`[2,6,10]`); never use NaNs.
+- All OFF uses the original sort initialization and raw CUDA pointer, with no new GPU work or bounds allocation. Existing non-stable equal-depth TBB ordering is preserved for compatibility; reset may differ by a few 8-bit channels from a separately warmed render.
+- Bounds: 12 Box edges or three 64-segment circles, drawn after core rendering/before ImGui. Restore program/VAO/blend/depth/line state. Existing CMake directory copy deploys the new shaders to both builds. Ordinary benchmark parity excludes bounds; `--benchmark-bounds` opts in.
+- `--crop-sphere`, `--crop-box`, `--max-scale`, `--min-opacity`, `--no-bounds`, `--sample-ratio` are additive CLI options. `--camera tx,ty,tz,distance,yaw,pitch` freezes closeups; `--verify-filters` requires `--benchmark` and adds native empty/reset/frustum/180-frame UI+wireframe checks. Keep the old CLI valid.
+- Visible Primitives reports GL filter∩manual-frustum indices; CUDA reports predicate-kept points before its automatic view/tile culling. It is not the number of pixel-contributing Gaussians. Center-based crop can retain Gaussian tails and a small table patch; it is not semantic segmentation.
