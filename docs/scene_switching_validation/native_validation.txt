@@ -1,0 +1,11 @@
+OpenGL: all playlist scenes, SH stride, preset framing/filtering, settings, UI, no GL/CUDA render errors: PASS
+OpenGL: Bonsai -> Lego30k -> Chick -> Bonsai -> Chick -> Lego30k: PASS
+OpenGL: exact Keep Camera for Lego1k/7k/30k and Chick Raw/Cropped, preset reset: PASS
+OpenGL: invalid/non-PLY/compressed/zero via drop, exact scene/buffer/filter/camera/pixels retained: PASS
+OpenGL: keyboard capture/press-only, deferred UTF-8 uppercase multi-drop and canonical ad-hoc dedup: PASS
+CUDA: all playlist scenes, SH stride, preset framing/filtering, settings, UI, no GL/CUDA render errors: PASS
+CUDA: Bonsai -> Lego30k -> Chick -> Bonsai -> Chick -> Lego30k: PASS
+CUDA: exact Keep Camera for Lego1k/7k/30k and Chick Raw/Cropped, preset reset: PASS
+CUDA: invalid/non-PLY/compressed/zero via drop, exact scene/buffer/filter/camera/pixels retained: PASS
+CUDA: keyboard capture/press-only, deferred UTF-8 uppercase multi-drop and canonical ad-hoc dedup: PASS
+Old GL splat buffer deletion asserted before every new upload; both backend owners released before applySampling.

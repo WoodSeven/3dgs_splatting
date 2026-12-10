@@ -12,6 +12,10 @@
 #include <Eigen/Dense>
 #include <tinyply.h>
 #include <cmath>
+#include <filesystem>
+#include <limits>
+#include <unordered_map>
+#include <cctype>
 #include <chrono>  // 确保头文件已包含
 
 using namespace tinyply;
@@ -103,22 +107,40 @@ struct GaussianData {
     static GaussianData load_ply(const char* filename, int max_sh_degree = 3) {
         auto start = std::chrono::high_resolution_clock::now();   // 开始计时
 
-        std::ifstream ss(filename, std::ios::binary);
-        std::string fname(filename);
-        if (fname.size() < 4 || fname.substr(fname.size() - 4) != ".ply") {
-            throw std::runtime_error("File is not a .ply file: " + fname);
-        }
-        if (!ss.is_open()) {
-            throw std::runtime_error("Failed to open file: " + fname);
-        }
-
+        const auto path=std::filesystem::u8path(filename);
+        auto extension=path.extension().u8string();
+        std::transform(extension.begin(),extension.end(),extension.begin(),[](unsigned char c){return static_cast<char>(std::tolower(c));});
+        if(extension!=".ply")throw std::runtime_error("File is not a .ply file: "+path.u8string());
+        std::ifstream ss(path,std::ios::binary);
+        if(!ss)throw std::runtime_error("Failed to open file: "+path.u8string());
+        std::string magic;std::getline(ss,magic);
+        if(!magic.empty() && magic.back()=='\r')magic.pop_back();
+        if(magic!="ply")throw std::runtime_error("Invalid PLY signature: "+path.u8string());
+        ss.seekg(0);
         PlyFile file;
-        file.parse_header(ss);
-
+        if(!file.parse_header(ss))throw std::runtime_error("Invalid PLY header");
+        std::unordered_map<std::string,PlyProperty> properties;
+        size_t vertexCount=0;
+        for(const auto& e:file.get_elements())if(e.name=="vertex") {
+            vertexCount=e.size;
+            for(const auto& p:e.properties)
+                if(!properties.emplace(p.name,p).second)throw std::runtime_error("Duplicate vertex property: "+p.name);
+        }
+        if(!vertexCount || vertexCount>static_cast<size_t>(std::numeric_limits<int>::max()))
+            throw std::runtime_error("PLY must contain a nonzero supported vertex count");
+        auto floatProperty=[&](const std::string& name) {
+            auto it=properties.find(name);
+            return it!=properties.end() && !it->second.isList && it->second.propertyType==Type::FLOAT32;
+        };
         auto request = [&](const std::string& name) {
+            if(!floatProperty(name))throw std::runtime_error("Unsupported 3DGS PLY (compressed or missing float attribute): "+name);
             return file.request_properties_from_element("vertex", { name }, 1);
         };
-
+        int available=0;
+        while(floatProperty("f_rest_"+std::to_string(available)))++available;
+        int sourceDegree=available>=45?3:available>=24?2:available>=9?1:0;
+        int degree=std::min(sourceDegree,std::clamp(max_sh_degree,0,3));
+        int sourceRest=(sourceDegree+1)*(sourceDegree+1)-1;
         auto x = request("x");
         auto y = request("y");
         auto z = request("z");
@@ -134,15 +156,16 @@ struct GaussianData {
         auto f_dc_1 = request("f_dc_1");
         auto f_dc_2 = request("f_dc_2");
 
-        int sh_coeffs = (max_sh_degree + 1) * (max_sh_degree + 1);
+        int sh_coeffs = (degree + 1) * (degree + 1);
         std::vector<std::shared_ptr<PlyData>> f_rest_list;
         for (int i = 0; i < (sh_coeffs - 1); ++i) {
             f_rest_list.push_back(request("f_rest_" + std::to_string(i)));
-            f_rest_list.push_back(request("f_rest_" + std::to_string(i + (sh_coeffs - 1))));
-            f_rest_list.push_back(request("f_rest_" + std::to_string(i + 2 * (sh_coeffs - 1))));
+            f_rest_list.push_back(request("f_rest_" + std::to_string(i + sourceRest)));
+            f_rest_list.push_back(request("f_rest_" + std::to_string(i + 2 * sourceRest)));
         }
 
         file.read(ss);
+        if(ss.fail())throw std::runtime_error("Truncated or invalid PLY payload");
 
         int N = x->count;
 
@@ -161,7 +184,10 @@ struct GaussianData {
         rot.col(2) = load_vec(rot_y, N);
         rot.col(3) = load_vec(rot_z, N);
 
-        for (int i = 0; i < N; ++i) rot.row(i).normalize();
+        for (int i = 0; i < N; ++i) {
+            if(!rot.row(i).allFinite() || rot.row(i).squaredNorm()<=0)throw std::runtime_error("Invalid Gaussian quaternion");
+            rot.row(i).normalize();
+        }
 
         Eigen::MatrixXf scale(N, 3);
         scale.col(0) = load_vec(scale_0, N).array().exp();
@@ -182,6 +208,8 @@ struct GaussianData {
         }
 
         // 坐标系转换：Z-up -> Y-up
+        if(!xyz.allFinite() || !scale.allFinite() || !opac.allFinite() || !sh.allFinite())
+            throw std::runtime_error("Non-finite Gaussian attributes");
         convertToYUp(xyz, rot);
 
         // 打印转换后第一个点的信息（便于调试）

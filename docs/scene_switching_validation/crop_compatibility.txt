@@ -1,0 +1,11 @@
+OpenGL: SH0..3, scale 0.5/1.5, background, FoV 35/90, resize 960x540/1280x720, zero framebuffer, resample .25/1, ImGui draw + captured mouse callbacks: PASS
+CUDA: SH0..3, scale 0.5/1.5, background, FoV 35/90, resize 960x540/1280x720, zero framebuffer, resample .25/1, ImGui draw + captured mouse callbacks: PASS
+Shared view matrix unchanged across switch/resample: PASS
+sphere: predicate/count, both render paths, cull/filter/reset, immutable SSBO: PASS
+box: predicate/count, both render paths, cull/filter/reset, immutable SSBO: PASS
+scale: predicate/count, both render paths, cull/filter/reset, immutable SSBO: PASS
+opacity: predicate/count, both render paths, cull/filter/reset, immutable SSBO: PASS
+combined: predicate/count, both render paths, cull/filter/reset, immutable SSBO: PASS
+empty: predicate/count, both render paths, cull/filter/reset, immutable SSBO: PASS
+Reset Filter restores defaults, all points, original raw CUDA path: PASS
+Live filter sweeps + sphere/box wireframe UI, overlay GL state restoration, shared camera: PASS

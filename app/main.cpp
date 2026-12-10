@@ -1,72 +1,69 @@
 #include <liteviz/viewer.h>
-#include <sstream>
 
-static std::vector<float> numbers(const std::string& text,size_t expected) {
-    std::stringstream input(text);std::string token;std::vector<float> values;
-    while(std::getline(input,token,',')) {
-        size_t used=0;float v=std::stof(token,&used);
-        if(used!=token.size() || !std::isfinite(v))throw std::runtime_error("Expected finite comma-separated numbers: "+text);
-        values.push_back(v);
-    }
-    if(values.size()!=expected || text.empty() || text.back()==',')throw std::runtime_error("Wrong number of values: "+text);
-    return values;
-}
-int main(int argc, char** argv) {
+static int viewerMain(const std::vector<std::string>& args) {
     try {
 #ifdef _WIN32
-        wchar_t executable[32768];
-        DWORD length = GetModuleFileNameW(nullptr, executable, 32768);
-        Resources::executableDirectory = std::filesystem::path(std::wstring(executable, length)).parent_path();
+        wchar_t executable[32768];DWORD length=GetModuleFileNameW(nullptr,executable,32768);
+        Resources::executableDirectory=std::filesystem::path(std::wstring(executable,length)).parent_path();
 #else
-        Resources::executableDirectory = std::filesystem::absolute(argv[0]).parent_path();
+        Resources::executableDirectory=std::filesystem::absolute(args[0]).parent_path();
 #endif
-        if (argc < 2) {
-            std::cout << "Usage: viewer <scene.ply> [--benchmark <dir>] [--force-staging]\n"
+        if(args.size()<2) {
+            std::cout<<"Usage: viewer [scene.ply ...] [--scenes playlist.cfg] [--benchmark dir] [--force-staging]\n"
                 "  --crop-sphere cx,cy,cz,r | --crop-box cx,cy,cz,hx,hy,hz (Y-up world)\n"
                 "  --max-scale s --min-opacity o --no-bounds --sample-ratio r\n"
-                "  --camera tx,ty,tz,distance,yaw,pitch --benchmark-bounds --verify-filters\n";
+                "  --camera tx,ty,tz,distance,yaw,pitch --benchmark-bounds --verify-filters --verify-switching\n";
             return 0;
         }
-        std::string benchmark;
-        bool staging = false;
-        ViewerOptions options;
-        for (int i = 2; i < argc; ++i) {
-            std::string option = argv[i];
-            if (option == "--benchmark" && i+1 < argc) benchmark = argv[++i];
-            else if (option == "--force-staging") staging = true;
-            else if(option=="--no-bounds")options.noBounds=true;
-            else if(option=="--benchmark-bounds")options.benchmarkBounds=true;
-            else if(option=="--verify-filters")options.verifyFilters=true;
-            else if(option=="--crop-sphere" || option=="--crop-box") {
-                if(i+1>=argc)throw std::runtime_error("Missing crop values");
-                auto v=numbers(argv[++i],option=="--crop-sphere"?4:6);
-                options.cropSet=true;options.filter.cropShape=option=="--crop-sphere"?CropShape::Sphere:CropShape::Box;
-                options.filter.cropCenter=Eigen::Vector3f(v[0],v[1],v[2]);
-                if(v.size()==4){if(v[3]<0)throw std::runtime_error("Radius must be nonnegative");options.filter.cropRadius=v[3];}
-                else {for(int j=3;j<6;++j)if(v[j]<0)throw std::runtime_error("Half extents must be nonnegative");options.filter.cropHalfExtents=Eigen::Vector3f(v[3],v[4],v[5]);}
+        std::string benchmark;bool staging=false,playlist=false,positionalOnly=false;
+        ViewerOptions options;std::vector<SceneEntry> scenes;
+        for(size_t i=1;i<args.size();++i) {
+            const auto& option=args[i];
+            auto value=[&](){if(i+1>=args.size())throw std::runtime_error("Missing value for "+option);return args[++i];};
+            if(!positionalOnly && option=="--"){positionalOnly=true;continue;}
+            if(!positionalOnly && option.rfind("--",0)==0) {
+                if(option=="--benchmark")benchmark=value();
+                else if(option=="--force-staging")staging=true;
+                else if(option=="--scenes") {
+                    auto list=readSceneConfig(std::filesystem::u8path(value()));
+                    scenes.insert(scenes.end(),list.begin(),list.end());playlist=true;
+                }
+                else if(option=="--no-bounds")setSceneOption(options,"no_bounds","true");
+                else if(option=="--benchmark-bounds")options.benchmarkBounds=true;
+                else if(option=="--verify-filters")options.verifyFilters=true;
+                else if(option=="--verify-switching")options.verifySwitching=true;
+                else {
+                    std::string key=option.substr(2);std::replace(key.begin(),key.end(),'-','_');
+                    if(key!="crop_sphere" && key!="crop_box" && key!="max_scale" && key!="min_opacity" && key!="sample_ratio" && key!="camera")
+                        throw std::runtime_error("Unknown option: "+option);
+                    setSceneOption(options,key,value());
+                }
+            } else {
+                SceneEntry e;e.path=std::filesystem::u8path(option);e.name=e.path.filename().u8string();e.adHoc=true;scenes.push_back(e);
             }
-            else if(option=="--max-scale" || option=="--min-opacity" || option=="--sample-ratio") {
-                if(i+1>=argc)throw std::runtime_error("Missing filter/sampling value");
-                float value=numbers(argv[++i],1)[0];
-                if(option=="--max-scale"){if(value<0)throw std::runtime_error("Scale must be nonnegative");options.scaleSet=true;options.filter.maxSplatScale=value;}
-                else if(option=="--min-opacity"){if(value<0 || value>1)throw std::runtime_error("Opacity must be in [0,1]");options.opacitySet=true;options.filter.minOpacity=value;}
-                else {if(value<=0 || value>1)throw std::runtime_error("Sampling ratio must be in (0,1]");options.sampleSet=true;options.sampleRatio=value;}
-            }
-            else if(option=="--camera") {
-                if(i+1>=argc)throw std::runtime_error("Missing camera values");auto v=numbers(argv[++i],6);
-                if(v[3]<=0 || std::abs(v[5])>85)throw std::runtime_error("Camera distance must be positive and pitch in [-85,85]");
-                options.cameraSet=true;options.cameraTarget=Eigen::Vector3f(v[0],v[1],v[2]);options.cameraDistance=v[3];options.cameraYaw=v[4];options.cameraPitch=v[5];
-            }
-            else throw std::runtime_error("Unknown or incomplete option: " + option);
         }
-        if(options.verifyFilters && benchmark.empty())throw std::runtime_error("--verify-filters requires --benchmark");
-        GaussianData data = GaussianData::load_ply(argv[1], 3);
-        if (data.size() == 0) throw std::runtime_error("PLY contains no Gaussians");
-        LiteViewer viewer("LiteViz-GS", 1280, 720);
-        viewer.initialize(data,options);
-        return viewer.run(benchmark, staging);
-    } catch (const std::exception& error) {
-        std::cerr << "LiteViz: " << error.what() << "\n";
-        return 1;
-    }
+        if(scenes.empty())throw std::runtime_error("Specify a scene.ply or --scenes playlist.cfg");
+        if((options.verifyFilters || options.verifySwitching) && benchmark.empty())throw std::runtime_error("Verification flags require --benchmark");
+        for(auto& e:scenes)e.options=overlaySceneOptions(e.options,options);
+        auto start=std::chrono::steady_clock::now();
+        GaussianData data=GaussianData::load_ply(scenes[0].path.u8string().c_str(),3);
+        double loadMs=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
+        LiteViewer viewer("LiteViz-GS",1280,720);
+        viewer.initialize(data,scenes[0].options);
+        viewer.setScenes(scenes,loadMs,playlist || scenes.size()>1);
+        return viewer.run(benchmark,staging);
+    }catch(const std::exception& e){std::cerr<<"LiteViz: "<<e.what()<<'\n';return 1;}
 }
+#ifdef _WIN32
+int wmain(int argc,wchar_t** argv) {
+    std::vector<std::string> args;
+    for(int i=0;i<argc;++i) {
+        int bytes=WideCharToMultiByte(CP_UTF8,0,argv[i],-1,nullptr,0,nullptr,nullptr);
+        std::string text(bytes,'\0');WideCharToMultiByte(CP_UTF8,0,argv[i],-1,text.data(),bytes,nullptr,nullptr);
+        text.pop_back();args.push_back(std::move(text));
+    }
+    return viewerMain(args);
+}
+#else
+int main(int argc,char** argv){return viewerMain(std::vector<std::string>(argv,argv+argc));}
+#endif

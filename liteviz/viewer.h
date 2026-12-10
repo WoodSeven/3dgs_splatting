@@ -7,6 +7,8 @@
 #include <liteviz/renderer.h>
 #include <liteviz/resources.h>
 #include <liteviz/bounds_renderer.h>
+#include <liteviz/scenes.h>
+#include <liteviz/file_dialog.h>
 #ifdef LITEVIZ_HAS_CUDA
 #include <liteviz/cuda_renderer.h>
 #endif
@@ -16,15 +18,6 @@
 #include <iomanip>
 #include <memory>
 #include <stdexcept>
-
-struct ViewerOptions {
-    SceneFilterConfig filter;
-    bool cropSet=false,scaleSet=false,opacitySet=false,noBounds=false,sampleSet=false;
-    float sampleRatio=.1f;
-    bool cameraSet=false,benchmarkBounds=false,verifyFilters=false;
-    Eigen::Vector3f cameraTarget=Eigen::Vector3f::Zero();
-    float cameraDistance=3.f,cameraYaw=45.f,cameraPitch=20.f;
-};
 
 class LiteViewer {
     using Clock = std::chrono::steady_clock;
@@ -53,6 +46,81 @@ class LiteViewer {
     GLuint timeQuery = 0;
     bool queryPending = false;
     std::string backendError;
+    std::vector<SceneEntry> scenes;
+    int activeSceneIndex=0,pendingSceneIndex=-1;
+    std::vector<std::string> pendingScenePaths;
+    bool pendingOpenDialog=false,keepCameraOnSwitch=false,autoFrameOnStart=false;
+    std::string sceneError;
+    double sceneLoadMs=0;
+
+    void requestSceneSwitch(int index) { if(index>=0 && index<static_cast<int>(scenes.size()))pendingSceneIndex=index; }
+    void requestSceneStep(int direction) {
+        if(scenes.size()>1)requestSceneSwitch((activeSceneIndex+direction+static_cast<int>(scenes.size()))%static_cast<int>(scenes.size()));
+    }
+    void frameScene(const ViewerOptions& o) {
+        viewport.camera.setRotationCenter(o.cameraSet?o.cameraTarget:sceneStats.sceneMedian);
+        viewport.camera.setDistance(o.cameraSet?o.cameraDistance:std::max(.5f,sceneStats.sceneR95*2.5f));
+        viewport.camera.setYawPitch(o.cameraSet?o.cameraYaw:45.f,o.cameraSet?o.cameraPitch:20.f);
+    }
+    void updateSceneTitle() {
+        const std::string text=title+(scenes.empty()?"":" - "+scenes[activeSceneIndex].name);
+        glfwSetWindowTitle(window,text.c_str());
+    }
+    bool performSceneLoad(int index) {
+        const auto entry=scenes.at(index);GaussianData nextData;SceneFilterStats nextStats;
+        const auto start=Clock::now();
+        try {
+            nextData=GaussianData::load_ply(entry.path.u8string().c_str(),3);
+            nextStats=SceneFilterStats::from(nextData);
+        } catch(const std::exception& e) {
+            sceneError=e.what();std::cerr<<"Scene load failed (current scene retained): "<<sceneError<<'\n';return false;
+        }
+        const double loaded=milliseconds(start,Clock::now());
+        // CPU parsing/statistics succeeded. No second scene is uploaded until BOTH old backends are gone.
+        glFinish();
+        const GLuint oldSplat=renderer?renderer->splatBuffer():0;
+#ifdef LITEVIZ_HAS_CUDA
+        cudaRenderer.reset();
+#endif
+        renderer.reset();glFinish();queryPending=false;
+        if(oldSplat && glIsBuffer(oldSplat))throw std::runtime_error("Old scene SSBO survived release");
+        std::cout<<"SCENE GPU released before upload: "<<entry.name<<'\n';
+        fullData=std::move(nextData);sampledData=GaussianData{};
+        sceneStats=nextStats;defaultFilter=sceneStats.defaults();sceneFilter=sceneFilterOptions(defaultFilter,entry.options);
+        if(entry.options.sampleSet)sampleRatio=entry.options.sampleRatio;
+        cameraInitialized=true;dragging=false;pendingResample=false;
+        if(!keepCameraOnSwitch)frameScene(entry.options);
+        applySampling();activeSceneIndex=index;sceneLoadMs=loaded;sceneError.clear();updateSceneTitle();
+        std::cout<<"SCENE active: "<<entry.name<<" points="<<fullData.size()<<" sh_dim="<<fullData.sh_dim()<<" CPU_ms="<<sceneLoadMs<<'\n';
+        return true;
+    }
+    void processSceneRequests() {
+        if(pendingOpenDialog) {
+            pendingOpenDialog=false;
+#ifdef _WIN32
+            auto result=openPlyFileDialog(GetActiveWindow());
+            if(!result.path.empty())pendingScenePaths.push_back(result.path.u8string());
+            else if(result.error)sceneError="Open PLY dialog failed: "+std::to_string(result.error);
+#else
+            sceneError="Native file picker is available on Windows; use drag/drop or CLI.";
+#endif
+        }
+        if(!pendingScenePaths.empty()) {
+            auto paths=std::move(pendingScenePaths);pendingScenePaths.clear();int first=-1;
+            for(const auto& text:paths)try {
+                auto path=std::filesystem::u8path(text);
+                if(!isPlyPath(path)){sceneError="Only .ply files can be opened: "+path.filename().u8string();continue;}
+                int found=-1;
+                for(size_t i=0;i<scenes.size();++i)if(scenes[i].adHoc && sameScenePath(path,scenes[i].path)){found=static_cast<int>(i);break;}
+                if(found<0){SceneEntry e;e.path=path;e.name=path.filename().u8string();e.adHoc=true;found=static_cast<int>(scenes.size());scenes.push_back(e);}
+                if(first<0)first=found;
+            }catch(const std::exception& e){sceneError=e.what();}
+            if(first>=0)requestSceneSwitch(first);
+        }
+        if(pendingSceneIndex>=0){int index=pendingSceneIndex;pendingSceneIndex=-1;performSceneLoad(index);}
+    }
+    int sceneDegree() const {int d=0;for(int i=1;i<=3;++i)if(fullData.sh_dim()>=3*(i+1)*(i+1))d=i;return d;}
+    void verifySwitching(const std::filesystem::path& directory);
 
     static double milliseconds(Clock::time_point a, Clock::time_point b) {
         return std::chrono::duration<double, std::milli>(b-a).count();
@@ -114,6 +182,8 @@ class LiteViewer {
         glfwSetMouseButtonCallback(window, mouseButtonCallback);
         glfwSetCursorPosCallback(window, cursorPosCallback);
         glfwSetScrollCallback(window, scrollCallback);
+        glfwSetDropCallback(window,dropCallback);
+        glfwSetKeyCallback(window,keyCallback);
         IMGUI_CHECKVERSION(); ImGui::CreateContext();
         ImGui::GetIO().IniFilename = nullptr;
         ImGui::GetIO().ConfigWindowsMoveFromTitleBarOnly = true;
@@ -133,6 +203,8 @@ class LiteViewer {
             viewport.camera.setDistance(launch.cameraDistance);
             viewport.camera.setYawPitch(launch.cameraYaw,launch.cameraPitch);
         }
+        else if(autoFrameOnStart)frameScene(launch);
+        updateSceneTitle();
         return true;
     }
     void shutdown() {
@@ -174,7 +246,7 @@ class LiteViewer {
             CudaFrame frame{};
             frame.filter=sceneFilter.cuda();
             frame.width = viewport.frameBufferSize.x(); frame.height = viewport.frameBufferSize.y();
-            frame.degree = std::min<int>(3, config.render_mode); frame.scale = config.scale_modifier;
+            frame.degree = std::min<int>(sceneDegree(), config.render_mode); frame.scale = config.scale_modifier;
             auto tan = viewport.getTanXY(); frame.tanX = tan.x(); frame.tanY = tan.y();
             Eigen::Matrix4f flip = Eigen::Matrix4f::Identity(); flip(1,1) = flip(2,2) = -1.f;
             Eigen::Matrix4f view = flip * viewport.getViewMatrix();
@@ -215,6 +287,30 @@ class LiteViewer {
         ImGui::SetNextWindowSize(ImVec2(380, 0));
         ImGui::SetNextWindowSizeConstraints(ImVec2(380,0),ImVec2(380,std::max(200,viewport.windowSize.y()-20)));
         ImGui::Begin("Configuration", nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_AlwaysAutoResize);
+        ImGui::TextUnformatted("Scene");
+        if(!scenes.empty()) {
+            ImGui::SetNextItemWidth(-1);
+            if(ImGui::BeginCombo("##Scene",scenes[activeSceneIndex].name.c_str())) {
+                for(size_t i=0;i<scenes.size();++i) {
+                    ImGui::PushID(static_cast<int>(i));
+                    if(ImGui::Selectable(scenes[i].name.c_str(),activeSceneIndex==static_cast<int>(i)))requestSceneSwitch(static_cast<int>(i));
+                    ImGui::PopID();
+                }
+                ImGui::EndCombo();
+            }
+        }
+        ImGui::BeginDisabled(scenes.size()<=1);
+        if(ImGui::Button("< Prev"))requestSceneStep(-1);
+        ImGui::SameLine();if(ImGui::Button("Next >"))requestSceneStep(1);
+        ImGui::EndDisabled();
+        ImGui::SameLine();if(ImGui::Button("Open PLY..."))pendingOpenDialog=true;
+        ImGui::Checkbox("Keep Camera on Switch",&keepCameraOnSwitch);
+        if(!scenes.empty())ImGui::TextWrapped("%s (%zu pts, loaded in %.1f ms)",scenes[activeSceneIndex].path.filename().u8string().c_str(),fullData.size(),sceneLoadMs);
+        ImGui::TextDisabled("Tip: Drop .ply or press [ / ]");
+        if(!sceneError.empty()) {
+            ImGui::PushStyleColor(ImGuiCol_Text,ImVec4(1.f,.55f,.3f,1.f));ImGui::TextWrapped("%s",sceneError.c_str());ImGui::PopStyleColor();
+        }
+        ImGui::Separator();
         ImGui::TextUnformatted("Render Backend");
         if (ImGui::RadioButton("OpenGL (Instanced)", backend == 0)) switchBackend(0);
 #ifdef LITEVIZ_HAS_CUDA
@@ -228,6 +324,7 @@ class LiteViewer {
         int mode = config.render_mode;
         if (backend == 1 && mode > 3) ImGui::TextDisabled("GL debug mode: CUDA displays SH-3");
         if (ImGui::Combo("Render Mode", &mode, modes, backend == 1 ? 4 : 7)) config.render_mode = static_cast<RenderConfig::RenderMode>(mode);
+        if(mode<=3 && mode>sceneDegree())ImGui::TextDisabled("Scene SH-%d: color capped to available bands",sceneDegree());
         ImGui::SliderFloat("Scale", &config.scale_modifier, .01f, 3.f);
         ImGui::SliderFloat("FoV", &config.fov, 10.f, 120.f);
         if (ImGui::Button("Reset Scale / FoV")) { config.scale_modifier = 1.f; config.fov = 60.f; }
@@ -491,25 +588,38 @@ class LiteViewer {
     static void scrollCallback(GLFWwindow*, double, double y) {
         if (!viewer->capturesMouse()) viewer->viewport.camera.zoom(float(y));
     }
+    static void dropCallback(GLFWwindow*,int count,const char** paths) {
+        // GLFW provides UTF-8. Copy only; canonicalization and I/O happen between frames.
+        for(int i=0;i<count;++i)viewer->pendingScenePaths.emplace_back(paths[i]);
+    }
+    static void keyCallback(GLFWwindow*,int key,int,int action,int) {
+        if(action!=GLFW_PRESS || (viewer->imguiReady && ImGui::GetIO().WantCaptureKeyboard))return;
+        if(key==GLFW_KEY_LEFT_BRACKET || key==GLFW_KEY_PAGE_UP)viewer->requestSceneStep(-1);
+        else if(key==GLFW_KEY_RIGHT_BRACKET || key==GLFW_KEY_PAGE_DOWN)viewer->requestSceneStep(1);
+    }
 public:
     LiteViewer(std::string title, int width, int height) : title(std::move(title)), viewport(width,height) { viewer = this; }
     ~LiteViewer() { shutdown(); if (viewer == this) viewer = nullptr; }
     void initialize(const GaussianData& data,const ViewerOptions& options=ViewerOptions{}) {
         fullData=data;launch=options;
         sceneStats=SceneFilterStats::from(fullData);defaultFilter=sceneStats.defaults();sceneFilter=defaultFilter;
-        if(options.cropSet){sceneFilter.cropEnabled=true;sceneFilter.cropShape=options.filter.cropShape;sceneFilter.cropCenter=options.filter.cropCenter;
-            sceneFilter.cropRadius=options.filter.cropRadius;sceneFilter.cropHalfExtents=options.filter.cropHalfExtents;}
-        if(options.scaleSet){sceneFilter.scaleFilterEnabled=true;sceneFilter.maxSplatScale=options.filter.maxSplatScale;}
-        if(options.opacitySet){sceneFilter.opacityFilterEnabled=true;sceneFilter.minOpacity=options.filter.minOpacity;}
-        if(options.noBounds)sceneFilter.showBounds=false;
+        sceneFilter=sceneFilterOptions(defaultFilter,options);
         if(options.sampleSet)sampleRatio=options.sampleRatio;
+    }
+    void setScenes(const std::vector<SceneEntry>& entries,double loadMs,bool frameOnStart) {
+        scenes=entries;activeSceneIndex=0;sceneLoadMs=loadMs;autoFrameOnStart=frameOnStart;
     }
     int run(const std::string& benchmarkDirectory = "", bool staging = false) {
         forceStaging = staging;
         if (!init()) { std::cerr << "Failed to initialize LiteViz\n"; return 1; }
-        if (!benchmarkDirectory.empty()) { benchmark(benchmarkDirectory); return 0; }
+        if (!benchmarkDirectory.empty()) {
+            if(launch.verifySwitching)verifySwitching(std::filesystem::u8path(benchmarkDirectory));
+            else benchmark(std::filesystem::u8path(benchmarkDirectory));
+            return 0;
+        }
         while (!glfwWindowShouldClose(window)) {
             glfwPollEvents(); updateWindowSize();
+            processSceneRequests();
             if (viewport.frameBufferSize.x() == 0 || viewport.frameBufferSize.y() == 0) { glfwWaitEventsTimeout(.05); continue; }
             if (pendingResample) { applySampling(); pendingResample = false; }
             renderScene(); configuration(); glfwSwapBuffers(window);
@@ -517,3 +627,5 @@ public:
         return 0;
     }
 };
+
+#include <liteviz/scene_validation.h>

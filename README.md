@@ -67,9 +67,12 @@ liteviz-gs/
 ├── app/
 │   └── main.cpp                 # 程序入口：参数解析（--benchmark/--force-staging）、加载 PLY、启动 LiteViewer
 ├── liteviz/
-│   ├── dataloader.h             # PLY 解析、Z-up->Y-up 转换、随机下采样、TBB 排序函数
+│   ├── dataloader.h             # 动态 SH-0..3 PLY、Z-up->Y-up、随机下采样与 TBB 排序
 │   ├── viewport.h               # 轨道相机（CameraMotion）、视图/投影矩阵
 │   ├── renderer.h               # OpenGL VAO/VBO/SSBO 管理、渲染循环、TBB 排序与视锥剔除
+│   ├── scenes.h                 # ViewerOptions、共享校验、UTF-8 歌单与相对路径
+│   ├── file_dialog.h            # Win32 Open PLY、UTF-16、NOCHANGEDIR
+│   ├── scene_validation.h       # --verify-switching 原生集成验收
 │   ├── filter.h                 # 共享 Sphere/AABB/激活尺度/不透明度谓词与场景分位数默认值
 │   ├── bounds_renderer.h        # 双后端 GL_LINES 线框与 GL 状态恢复
 │   ├── cuda_backend.h           # viewer 与 liteviz_cuda 静态库之间的纯 C++ POD 接口
@@ -94,6 +97,9 @@ liteviz-gs/
 │   ├── CUDA_BACKEND_VALIDATION.md     # CUDA 双后端构建与同视角性能验收报告
 │   ├── TRAINING_REPRO_VALIDATION.md   # 官方 3DGS 训练复现、SH 消融与闭环验收报告
 │   ├── VIDEO_TO_3DGS_VALIDATION.md   # 自拍视频、SfM/Z-up、训练评测与双后端闭环报告
+│   ├── SCENE_SWITCHING_VALIDATION.md # 九场景热切换、动态 SH、回退和显存证据
+│   ├── TASK_SCENE_SWITCHING.md   # 动态场景任务书
+│   ├── scene_switching_validation/ # 轻量 UI/数值/显存证据
 │   ├── CROP_FILTER_VALIDATION.md # 小黄鸡同视角裁剪前后、性能、边界和线框验收
 │   ├── TASK_CROP_AND_FILTER.md   # 实时裁剪与漂浮物滤波任务书
 │   ├── crop_validation/         # 轻量 PNG/CSV/JSON 验收证据
@@ -104,6 +110,7 @@ liteviz-gs/
 │   ├── validation/                    # 双后端对比截图与基准 CSV
 │   └── training_repro/                # 官方训练/消融对比图与指标 CSV/JSON
 ├── screenshot/                  # 效果截图
+├── demo_scenes.example.cfg      # 相对占位路径的歌单模板（请复制并填写）
 ├── CMakeLists.txt               # 主构建脚本（支持 -DLITEVIZ_ENABLE_CUDA=ON/OFF）
 ├── CMakePresets.json            # 共享构建预设（基于相对路径 + VCPKG_ROOT）
 ├── CMakeUserPresets.json.example# 本机 vcpkg 与 CUDA 11.8 路径配置模板
@@ -252,3 +259,30 @@ cmake --build --preset vcpkg-env-release
 去掉 `--no-bounds` 可显示线框。`Reset Filter` 恢复背景作同视角前后对比；裁剪以中心为准，会保留部分高斯尾部和底座下方的小片桌面。完整指标与限制见 [CROP_FILTER_VALIDATION.md](docs/CROP_FILTER_VALIDATION.md)，原始复现日志在 `../repro_work/crop_filter/`。
 
 ![相同相机：裁剪前后与双后端](docs/crop_validation/before_after.png)
+
+<!-- scene-switching-validation -->
+## 运行时场景切换与动态 SH
+
+支持标准未压缩 float32 3DGS PLY 的 SH-0、SH-1、SH-2、SH-3（SH 列数为 3 / 12 / 27 / 48）；文件中的实际阶数自动识别。颜色模式高于可用阶数时按已有阶数显示，并在面板提示；CUDA 固定 16 系数缓冲的缺失带填零。SuperSplat 压缩 PLY 仍会明确报错。
+
+课堂一行启动（不需要位置参数）：
+
+```powershell
+& F:/3DGS/liteviz-gs/build/Release/viewer.exe --scenes F:/3DGS/repro_work/demo_scenes.cfg
+```
+
+本机歌单包含 Lego 1k → 7k → 30k → SH-0 7k → Chick Raw → Chick Cropped → Bonsai → Stitch → te，均全采样。点击顶端 Scene 下拉框、Prev/Next，或按 `[` / `]`、PageUp/PageDown；ImGui 正在接收键盘输入时快捷键暂停。`Keep Camera on Switch` 默认关闭，开启后完全保留当前轨道相机，优先于目标预设中的 camera，适合训练阶段和裁剪前后比较。
+
+`Open PLY...` 使用 Windows 原生对话框（接受/取消均保持工作目录）；也可把一个或多个 `.ply` / `.PLY` 拖到窗口。多文件拖入会加入全部 PLY 并切换到第一个；同路径的临时场景会复用，预设中的 Raw/Cropped 则保持独立。加载失败显示非致命错误并继续渲染原场景。
+
+多文件 CLI 同样可用：
+
+```powershell
+.uild\Releaseiewer.exe <a.ply> <b.ply> <c.ply>
+```
+
+复制 [demo_scenes.example.cfg](demo_scenes.example.cfg)，替换 `YOUR_SCENES` 占位路径。UTF-8 cfg 用 `[场景名]` 分节，支持 `#` / `;` 整行注释和 BOM。只有 `path` 必填，路径相对于 cfg 的父目录；其他键为 `sample_ratio`、`camera`、`crop_sphere`、`crop_box`、`max_scale`、`min_opacity`、`no_bounds`，数值与 CLI 使用同一校验器。配置失败报告行号和节名。可组合 cfg 与位置参数，顺序按命令行输入顺序；显式全局 CLI 选项覆盖每个条目的对应字段。
+
+切换按“CPU 完整解析/统计 → 释放旧 CUDA 和 GL → 上传新场景”执行。未指定采样比例的条目沿用当前比例；滤波重新使用新场景默认值再应用该条目选项。相机未保留时优先预设 camera，否则 median/R95 自动取景。后端、VSync、FoV、Scale 和请求的 Render Mode 保留；原单文件基准的取景保持兼容。
+
+追加 `--benchmark <输出目录> --verify-switching` 可跑九场景原生验证；详细指标、纯 GL 检查、显存轮询与截图见 [SCENE_SWITCHING_VALIDATION.md](docs/SCENE_SWITCHING_VALIDATION.md)。

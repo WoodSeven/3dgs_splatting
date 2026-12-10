@@ -1,0 +1,141 @@
+{
+  "native_dual_pass_groups": 10,
+  "native_pure_gl_pass_groups": 5,
+  "loader_config_dialog_cases": 45,
+  "stitch_old_release": {
+    "opengl": {
+      "exact": true,
+      "mae_255": 0.0,
+      "psnr_db": null,
+      "changed_channels": 0,
+      "max_error": 0.0
+    },
+    "cuda": {
+      "exact": true,
+      "mae_255": 0.0,
+      "psnr_db": null,
+      "changed_channels": 0,
+      "max_error": 0.0
+    }
+  },
+  "sh0_zero_padded_sh3": {
+    "opengl": {
+      "exact": true,
+      "mae_255": 0.0,
+      "psnr_db": null,
+      "changed_channels": 0,
+      "max_error": 0.0
+    },
+    "cuda": {
+      "exact": true,
+      "mae_255": 0.0,
+      "psnr_db": null,
+      "changed_channels": 0,
+      "max_error": 0.0
+    }
+  },
+  "staging_matches_interop": {
+    "opengl": {
+      "exact": true,
+      "mae_255": 0.0,
+      "psnr_db": null,
+      "changed_channels": 0,
+      "max_error": 0.0
+    },
+    "cuda": {
+      "exact": true,
+      "mae_255": 0.0,
+      "psnr_db": null,
+      "changed_channels": 0,
+      "max_error": 0.0
+    }
+  },
+  "pure_gl_parity": {
+    "0": {
+      "exact": true,
+      "mae_255": 0.0,
+      "psnr_db": null,
+      "changed_channels": 0,
+      "max_error": 0.0
+    },
+    "1": {
+      "exact": true,
+      "mae_255": 0.0,
+      "psnr_db": null,
+      "changed_channels": 0,
+      "max_error": 0.0
+    },
+    "2": {
+      "exact": true,
+      "mae_255": 0.0,
+      "psnr_db": null,
+      "changed_channels": 0,
+      "max_error": 0.0
+    },
+    "3": {
+      "exact": true,
+      "mae_255": 0.0,
+      "psnr_db": null,
+      "changed_channels": 0,
+      "max_error": 0.0
+    },
+    "4": {
+      "exact": false,
+      "mae_255": 8.318865740740741e-06,
+      "psnr_db": 98.93016245649116,
+      "changed_channels": 23,
+      "max_error": 1.0
+    },
+    "5": {
+      "exact": true,
+      "mae_255": 0.0,
+      "psnr_db": null,
+      "changed_channels": 0,
+      "max_error": 0.0
+    },
+    "6": {
+      "exact": false,
+      "mae_255": 5.063657407407407e-06,
+      "psnr_db": 100.50624099010784,
+      "changed_channels": 13,
+      "max_error": 2.0
+    },
+    "7": {
+      "exact": true,
+      "mae_255": 0.0,
+      "psnr_db": null,
+      "changed_channels": 0,
+      "max_error": 0.0
+    },
+    "8": {
+      "exact": true,
+      "mae_255": 0.0,
+      "psnr_db": null,
+      "changed_channels": 0,
+      "max_error": 0.0
+    }
+  },
+  "crop_regression": {
+    "opengl": {
+      "exact": true,
+      "mae_255": 0.0,
+      "psnr_db": null,
+      "changed_channels": 0,
+      "max_error": 0.0
+    },
+    "cuda": {
+      "exact": true,
+      "mae_255": 0.0,
+      "psnr_db": null,
+      "changed_channels": 0,
+      "max_error": 0.0
+    }
+  },
+  "crop_kept_count": 27753,
+  "upstream_unchanged": true,
+  "pure_gl_has_native_dialog_no_cuda_imports": true,
+  "chick_original_hash_unchanged": true,
+  "gpu_mib_polled_dual": 560,
+  "gpu_mib_polled_pure_gl": 218,
+  "all_nine_frames_same_camera": true
+}

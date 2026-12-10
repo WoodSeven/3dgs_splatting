@@ -19,14 +19,18 @@ This file provides concise, authoritative context for AI coding assistants worki
 ## 2. Repository Map & Search Scope
 
 **Author-owned code (search & edit here):**
-- `app/main.cpp` — Entrypoint, CLI argument handling (`--benchmark`, `--force-staging`, crop/filter/sample/camera presets, `--verify-filters`), portable resource root detection, launches `LiteViewer`
-- `liteviz/dataloader.h` — `GaussianData`, `tinyply` loader, Z-up→Y-up conversion, random downsampling, `tbb::parallel_sort`
+- `app/main.cpp` — Entrypoint, CLI argument handling (`--scenes`, multi-file UTF-8 CLI, existing benchmark/filter presets and `--verify-switching`), portable resource root detection, launches `LiteViewer`
+- `liteviz/dataloader.h` — `GaussianData`, dynamic standard SH-0..3 `tinyply` loader, Z-up→Y-up conversion, random downsampling, `tbb::parallel_sort`
 - `liteviz/viewport.h` — `Viewport` & spherical orbit `CameraMotion`, view/projection matrices
 - `liteviz/renderer.h` — `RenderConfig`, OpenGL `Renderer`, VAO/VBO/SSBO lifecycle, TBB depth sorting (`_indexDirty`), CPU frustum culling and cached crop/filter index intersection
 - `liteviz/cuda_backend.h` — Plain C++ POD interface between `viewer` and `liteviz_cuda` static library
 - `liteviz/cuda_renderer.{h,cpp}` — `CudaRenderer`, row-major upload, OpenGL→3DGS camera bridge (`F = diag(1,-1,-1,1)`), CUDA–GL PBO interop + pinned-host fallback
 - `liteviz/cuda_interop_kernels.cu` — Planar `[3, H, W]` float → Y-flipped `uchar4` RGBA8 conversion and finite masked-means filter kernels
 - `liteviz/viewer.h` — `LiteViewer`, GLFW 4.3 Core window/callbacks, Dear ImGui dual-backend panel, runtime resampling & benchmark runner
+- `liteviz/scenes.h` — ViewerOptions, shared finite numeric validation, scene entries and UTF-8 section-config parser
+- `liteviz/file_dialog.h` — Win32 UTF-16 PLY dialog, NOCHANGEDIR, standard hook for deterministic native tests
+- `liteviz/scene_validation.h` — Explicit --verify-switching native integration checks
+- `demo_scenes.example.cfg` — Relative placeholder playlist, no machine paths
 - `liteviz/filter.h` — Shared filter config, CPU/CUDA inclusive predicate adapter, full-scene median/quantile auto-ranging
 - `liteviz/bounds_renderer.h` — Lazy state-isolated GL_LINES bounds overlay for both backends
 - `liteviz/shaders/draw_bounds.{vert,frag}` — GLSL 430 bounds clip transform and cyan line color
@@ -111,3 +115,14 @@ cmake --build out/opengl-release --config Release --target viewer
 - Bounds: 12 Box edges or three 64-segment circles, drawn after core rendering/before ImGui. Restore program/VAO/blend/depth/line state. Existing CMake directory copy deploys the new shaders to both builds. Ordinary benchmark parity excludes bounds; `--benchmark-bounds` opts in.
 - `--crop-sphere`, `--crop-box`, `--max-scale`, `--min-opacity`, `--no-bounds`, `--sample-ratio` are additive CLI options. `--camera tx,ty,tz,distance,yaw,pitch` freezes closeups; `--verify-filters` requires `--benchmark` and adds native empty/reset/frustum/180-frame UI+wireframe checks. Keep the old CLI valid.
 - Visible Primitives reports GL filter∩manual-frustum indices; CUDA reports predicate-kept points before its automatic view/tile culling. It is not the number of pixel-contributing Gaussians. Center-based crop can retain Gaussian tails and a small table patch; it is not semantic segmentation.
+
+<!-- scene-switching-validation -->
+## 8. Runtime Scene Switching Contract
+
+- See [TASK_SCENE_SWITCHING.md](docs/TASK_SCENE_SWITCHING.md) and [SCENE_SWITCHING_VALIDATION.md](docs/SCENE_SWITCHING_VALIDATION.md). Only lightweight evidence enters `docs/scene_switching_validation/`; local nine-scene config is `../repro_work/demo_scenes.cfg`, raw checks/helpers in `../repro_work/scene_switching/`.
+- `scenes.h` owns ViewerOptions and numeric rules, reused by CLI and cfg. Windows wmain converts UTF-16 arguments to UTF-8; all filesystem inputs use u8path/path streams. Cfg paths resolve against its parent, not CWD. Preserve distinct same-PLY presets; dedup canonical paths only for ad-hoc entries.
+- `load_ply` inspects vertex float32 properties before requests, detects contiguous f_rest thresholds 9/24/45, clamps degree to 0..3, preserves source channel-block stride under degree caps, and rejects missing/invalid base attributes, empty/truncated/non-finite data. Do not regress the original SH-3 buffer layout or coordinate math.
+- All callbacks/buttons only queue. Process requests between frames; parse CPU data and statistics before touching current owners. After successful parsing, synchronize, destroy CUDA and GL scene resources before creating either replacement; invalid inputs retain the current scene/camera/filter/SSBO/rendered pixels. No two-scene GPU rollback copies.
+- Reapply target defaults/options, retain current sampling when absent, preserve backend/VSync/FoV/Scale/requested mode. Keep Camera overrides explicit preset camera; otherwise use preset camera or median/R95. Keep legacy single-file startup and benchmark framing unchanged. SH modes above actual degree receive a UI hint and effective band cap.
+- Dialog runs outside the ImGui frame with FILEMUSTEXIST/PATHMUSTEXIST/NOCHANGEDIR and UTF-16 file buffer; comdlg32 is WIN32-only in both builds. No GL/CUDA work in GLFW drop/key callbacks. Key shortcuts are press-only and honor WantCaptureKeyboard.
+- `--verify-switching` with --benchmark expects the nine-scene classroom order; its native checks cover all scenes, direct large transitions, exact saved camera/nondefault settings, callback errors/UTF-8 multi-drop/dedup. The external CPU helper exercises degree caps/parser failures and the actual native picker with a standard Win32 hook, without mocking the dialog result.

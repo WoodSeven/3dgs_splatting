@@ -163,3 +163,30 @@ CUDA 的原 means[N,3] 永远不写入；第一次实际过滤才分配 N×3 flo
 线框在核心场景计时结束后、ImGui 前绘制：Box 12 条边，Sphere 三个正交平面各 64 段；GL_LINES、半透明青色、禁用深度测试且不写深度。程序、VAO、blend 开关/因子/方程、depth 开关/write mask、line width 均恢复。构建已有 copy_directory 会部署新增 shader；不裁剪时不创建线框资源。普通 `--benchmark` 不显示线框，只有显式 `--benchmark-bounds` 或滤波验证中的专门 UI 阶段例外。
 
 共享参数在重采样和后端切换时保留，GL 的手动 frustum 不影响 CUDA 自带逐帧 culling。Visible 统计定义见 README。`--camera` 可复现同视角近景；`--verify-filters` 增加六种条件/零点、SSBO 不变、frustum 组合、Reset、180 帧参数变化+线框+ImGui、状态恢复检查，详见 [CROP_FILTER_VALIDATION.md](CROP_FILTER_VALIDATION.md)。
+
+<!-- scene-switching-validation -->
+## 10. 动态 SH 与安全热切换
+
+| 模块 | 职责 |
+| --- | --- |
+| `scenes.h` | SceneEntry/ViewerOptions、CLI/cfg 同源有限数校验、相对 cfg 路径、临时条目去重 |
+| `dataloader.h` | 检查 vertex float32 属性、动态 SH-0..3、源 RGB 块跨度、Unicode path stream、异常输入校验 |
+| `viewer.h` | pending 请求、帧间提交、Scene 控件/回调、相机与状态策略 |
+| `file_dialog.h` | Win32 UTF-16 GetOpenFileNameW、NOCHANGEDIR、可测试标准 hook |
+| `scene_validation.h` | 仅 --verify-switching 启用的九场景原生集成检查 |
+| `demo_scenes.example.cfg` | 仅相对占位路径的可移植模板；本机配置在仓库外 |
+
+```mermaid
+flowchart TD
+    A["排队切换请求"] --> B["CPU 解析与统计"]
+    B -->|失败| C["显示错误，保留当前画面"]
+    B -->|成功| D["释放旧 GPU，再上传新场景"]
+```
+
+拖拽、Scene Combo、Prev/Next、键盘和 Open PLY 共同提交 pending 请求；主循环在 ImGui 帧之外处理。Windows 入口 wmain 将参数转成 UTF-8，cfg 使用 u8path，相对路径锚定 cfg 父目录。临时条目 canonical 去重不合并同 PLY 的 Raw/Cropped 预设。
+
+成功解析 `nextData` 和分位数后才 glFinish，并按 CUDA owner → GL owner 的顺序释放，确认旧 splat buffer 已删除后上传；不让两个场景同时驻留 GPU。新场景重新计算默认滤波并应用条目参数，采样比例未指定则继承；后端、VSync、FoV、Scale 和请求的渲染模式保留。Keep Camera ON 完全不修改相机；OFF 优先条目 camera，否则 median/R95 取景。旧单文件启动仍用旧取景，保证既有 Stitch 基准兼容。
+
+SH 识别先数连续 float32 `f_rest_0..K-1`：K<9 为 SH0，9/24/45 对应 SH1/2/3，再限制 max_sh_degree。截取高阶文件时仍按源阶数的 RGB channel block stride 索引，不能按目标阶数挪动通道。SH 列数为 3/12/27/48，GL 每点步长为 11+SH 列数；CUDA 仍上传 N×16×3 并给缺失带填零，按可用 degree 限制颜色模式。compressed/缺失属性、零点、截断或非有限属性在 CPU 阶段失败，不影响旧 GPU。
+
+原生 GetOpenFileNameW 在帧间运行，UTF-16 32768 字符缓冲、FILEMUSTEXIST/PATHMUSTEXIST/NOCHANGEDIR，取消不改场景。CMake 在 WIN32 链接 comdlg32，纯 GL 不引入 CUDA。详见 [SCENE_SWITCHING_VALIDATION.md](SCENE_SWITCHING_VALIDATION.md)。

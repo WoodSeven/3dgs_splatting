@@ -1,0 +1,189 @@
+{
+  "date_local": "2026-12-10 Asia/Shanghai",
+  "base_commit": "88ca820e7aba207b3f65e66e042164856db8b879",
+  "toolchain": "VS2019 MSVC14.29 / CMake3.22.6 / CUDA11.8.89 sm86 / Driver522.06",
+  "source_sha256": {
+    "app/main.cpp": "b95ec92720a330b5e27bed335157f8f03ef95db430c46fb7a66aab545ddc96a4",
+    "liteviz/dataloader.h": "e5a7162227e6ce9a819f5dd06e2e90e34afe6d9875ccdef650efe3005b5a6435",
+    "liteviz/scenes.h": "90214e72c770db7e2b033e40f2c7e104a0a49271f2f72b12937dcfa2de586908",
+    "liteviz/file_dialog.h": "b67b620ae6e8935e40e64a14223d0f9d1eadb12a8d4e5b95747470944fbbec2a",
+    "liteviz/scene_validation.h": "ced76988ee64a94c7c7d00717709b7f95adf1712fc8f5a69d50d6aa9186e4d7b",
+    "liteviz/viewer.h": "81124874cae1229056cbc6e00881e1fc617edf2522da85fd4c98a7403e5b5343",
+    "CMakeLists.txt": "1889bb819af76491c7edc6c5c855fb033491e5735a74e2c3cc15601041c4e704",
+    "demo_scenes.example.cfg": "cb7d47258c6f8627c8ca5cf3584e6476252fea41784fb7467cf43b7f397743b3"
+  },
+  "binary_sha256": {
+    "build/Release/viewer.exe": "172c68a32fe017e4464adf0995fae948dd732bed5b7f96777ed8535673ff151c",
+    "out/opengl-release/Release/viewer.exe": "c6ca16fa662e0f14865df9e53bf9368c420d34fbca0c503c0175fa80b696f66f"
+  },
+  "original_input_ply_sha256": {
+    "gaussian-splatting/output/lego_sh3/point_cloud/iteration_1000/point_cloud.ply": "abc860048f3bc5b86cfd8657fd2b603d32d1a1a7a83bc10c67f4c4be7d05e236",
+    "gaussian-splatting/output/lego_sh3/point_cloud/iteration_7000/point_cloud.ply": "3b38a99b3632693108dbad1d4a3664df996487a5de99d06860502aa0422d24d6",
+    "gaussian-splatting/output/lego_sh3/point_cloud/iteration_30000/point_cloud.ply": "a7f5a4c10232461e246015a1ab8f94543b4999406868586c403bd573f3f7e7fc",
+    "gaussian-splatting/output/lego_sh0/point_cloud/iteration_7000/point_cloud.ply": "3e2ddb4d7a377022bf2d7d1a71323b810f514d7a8360ba8bf05edaf202e8d09d",
+    "gaussian-splatting/output/custom_video/point_cloud/iteration_30000/point_cloud.ply": "2182e19e2f713fc714ccc0f57f3e63051a1f4fbc2ab6905137d817609b6af88f",
+    "Data/bonsai.ply": "84d12d5f7442faeb16c896954bbbf457d69a39b74c39d1ff5359e80454fa17c0",
+    "Data/Stitch.ply": "474621910470f27abd33ce690c30d1b107f8266329bb18da85053a452f16cefe",
+    "Data/te.ply": "95ba6aeb2825674814543d930c1a7e1c65bbabd57a735a669ae71ca24178e1e5"
+  },
+  "local_playlist_sha256": "a66e2d99951d96d8098ce23258cfa8622bffb9b2a56f5c998f8e48c0b776394f",
+  "build_exit_codes": {
+    "cuda_configure": 0,
+    "cuda_release": 0,
+    "pure_gl_configure": 0,
+    "pure_gl_release": 0
+  },
+  "runs": {
+    "dual": {
+      "name": "dual",
+      "command": [
+        "F:\\3DGS\\liteviz-gs\\build\\Release\\viewer.exe",
+        "--scenes",
+        "F:\\3DGS\\repro_work\\demo_scenes.cfg",
+        "--benchmark",
+        "F:\\3DGS\\repro_work\\scene_switching\\dual",
+        "--verify-switching"
+      ],
+      "exit_code": 0,
+      "wall_seconds": 45.08292600000277,
+      "max_sampled_gpu_MiB": 560
+    },
+    "opengl": {
+      "name": "opengl",
+      "command": [
+        "F:\\3DGS\\liteviz-gs\\out\\opengl-release\\Release\\viewer.exe",
+        "--scenes",
+        "F:\\3DGS\\repro_work\\demo_scenes.cfg",
+        "--benchmark",
+        "F:\\3DGS\\repro_work\\scene_switching\\opengl",
+        "--verify-switching"
+      ],
+      "exit_code": 0,
+      "wall_seconds": 21.636387300000933,
+      "max_sampled_gpu_MiB": 218
+    },
+    "stitch": {
+      "name": "stitch",
+      "command": [
+        "F:\\3DGS\\liteviz-gs\\build\\Release\\viewer.exe",
+        "F:\\3DGS\\Data\\Stitch.ply",
+        "--benchmark",
+        "F:\\3DGS\\repro_work\\scene_switching\\stitch"
+      ],
+      "exit_code": 0,
+      "wall_seconds": 6.269724400000996,
+      "max_sampled_gpu_MiB": 169
+    },
+    "staging": {
+      "name": "staging",
+      "command": [
+        "F:\\3DGS\\liteviz-gs\\build\\Release\\viewer.exe",
+        "F:\\3DGS\\Data\\Stitch.ply",
+        "--benchmark",
+        "F:\\3DGS\\repro_work\\scene_switching\\staging",
+        "--force-staging"
+      ],
+      "exit_code": 0,
+      "wall_seconds": 6.431151800003136,
+      "max_sampled_gpu_MiB": 169
+    },
+    "crop_regression": {
+      "name": "crop_regression",
+      "command": [
+        "F:\\3DGS\\liteviz-gs\\build\\Release\\viewer.exe",
+        "F:\\3DGS\\gaussian-splatting\\output\\custom_video\\point_cloud\\iteration_30000\\point_cloud.ply",
+        "--benchmark",
+        "F:\\3DGS\\repro_work\\scene_switching\\crop_regression",
+        "--camera",
+        "0.3136205739,0.9828469573,-0.6509062612,3.4060295249,-23.0130604844,42.7714652295",
+        "--sample-ratio",
+        "1",
+        "--crop-box",
+        "-0.1,1.05,-0.1,0.7,1.15,0.7",
+        "--max-scale",
+        ".12",
+        "--min-opacity",
+        ".08",
+        "--no-bounds",
+        "--verify-filters"
+      ],
+      "exit_code": 0,
+      "wall_seconds": 9.069120500003919,
+      "max_sampled_gpu_MiB": 396
+    },
+    "multi_cli": {
+      "name": "multi_cli",
+      "command": [
+        "F:\\3DGS\\liteviz-gs\\build\\Release\\viewer.exe",
+        "F:\\3DGS\\Data\\Stitch.ply",
+        "F:\\3DGS\\Data\\te.ply",
+        "--benchmark",
+        "F:\\3DGS\\repro_work\\scene_switching\\multi_cli"
+      ],
+      "exit_code": 0,
+      "wall_seconds": 6.228688800001692,
+      "max_sampled_gpu_MiB": 177
+    },
+    "unicode_cli": {
+      "name": "unicode_cli",
+      "command": [
+        "F:\\3DGS\\liteviz-gs\\build\\Release\\viewer.exe",
+        "--scenes",
+        "F:\\3DGS\\repro_work\\scene_switching\\fixtures\\场景 playlist.cfg",
+        "--benchmark",
+        "F:\\3DGS\\repro_work\\scene_switching\\unicode_cli"
+      ],
+      "exit_code": 0,
+      "wall_seconds": 6.358006000002206,
+      "max_sampled_gpu_MiB": 176
+    },
+    "fixture_sh0": {
+      "name": "fixture_sh0",
+      "command": [
+        "F:\\3DGS\\liteviz-gs\\build\\Release\\viewer.exe",
+        "F:\\3DGS\\repro_work\\scene_switching\\fixtures\\sh0.ply",
+        "--benchmark",
+        "F:\\3DGS\\repro_work\\scene_switching\\fixture_sh0"
+      ],
+      "exit_code": 0,
+      "wall_seconds": 5.93284770000173,
+      "max_sampled_gpu_MiB": 142
+    },
+    "fixture_sh1": {
+      "name": "fixture_sh1",
+      "command": [
+        "F:\\3DGS\\liteviz-gs\\build\\Release\\viewer.exe",
+        "F:\\3DGS\\repro_work\\scene_switching\\fixtures\\sh1.ply",
+        "--benchmark",
+        "F:\\3DGS\\repro_work\\scene_switching\\fixture_sh1"
+      ],
+      "exit_code": 0,
+      "wall_seconds": 5.9293035000009695,
+      "max_sampled_gpu_MiB": 138
+    },
+    "fixture_sh2": {
+      "name": "fixture_sh2",
+      "command": [
+        "F:\\3DGS\\liteviz-gs\\build\\Release\\viewer.exe",
+        "F:\\3DGS\\repro_work\\scene_switching\\fixtures\\sh2.ply",
+        "--benchmark",
+        "F:\\3DGS\\repro_work\\scene_switching\\fixture_sh2"
+      ],
+      "exit_code": 0,
+      "wall_seconds": 6.008918500003347,
+      "max_sampled_gpu_MiB": 138
+    },
+    "fixture_zero_rest_sh3": {
+      "name": "fixture_zero_rest_sh3",
+      "command": [
+        "F:\\3DGS\\liteviz-gs\\build\\Release\\viewer.exe",
+        "F:\\3DGS\\repro_work\\scene_switching\\fixtures\\zero_rest_sh3.ply",
+        "--benchmark",
+        "F:\\3DGS\\repro_work\\scene_switching\\fixture_zero_rest_sh3"
+      ],
+      "exit_code": 0,
+      "wall_seconds": 5.964831199999026,
+      "max_sampled_gpu_MiB": 138
+    }
+  }
+}

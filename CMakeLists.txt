@@ -35,6 +35,7 @@ target_include_directories(viewer PRIVATE
 # 链接所有需要的库
 if(WIN32)
     set(LITEVIZ_GLU_LIB glu32)
+    target_link_libraries(viewer comdlg32)
 else()
     set(LITEVIZ_GLU_LIB GLU)
 endif()
