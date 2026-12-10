@@ -119,3 +119,8 @@ F:/3DGS/liteviz-gs/build/Release/viewer.exe F:/3DGS/gaussian-splatting/output/le
 5. liteviz-gs 只新增本报告与 docs/training_repro/ 的轻量报告附件；未放入环境、数据集或 PLY，也未改动已有代码与原有任务文件。
 
 这是单场景、单随机种子的本机复现，指标定义固定为上述官方提交；不把单场景结果替代论文多场景均值。完整资源均保留在 F:/3DGS，便于继续训练和课堂 Demo。
+
+<!-- video-to-3dgs-validation -->
+## 扩展复现：手机视频实景（2026-12-10）
+
+手机视频 `custom_video`：120 张清晰帧，SfM 105/120（87.50%），训练前 Z-up 刚体对齐，SH-3 30,000 次；正式留出 PSNR 26.1900 dB / SSIM 0.93617 / LPIPS 0.19437。复用同一 CUDA11.8/cu118 环境，新增 CPU SfM、零重投影劣化的 Z-up 刚体对齐、黑背景/CPU图像缓存训练，以及 7k/30k 官方留出评测与原生双后端全采样闭环。数据来源、划分、显存、时间、全部指标和图像详见 [VIDEO_TO_3DGS_VALIDATION.md](VIDEO_TO_3DGS_VALIDATION.md)。

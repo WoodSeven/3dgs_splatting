@@ -4,69 +4,95 @@ This file provides concise, authoritative context for AI coding assistants worki
 
 ## 1. Project Summary
 
-- **What**: Lightweight C++17 + OpenGL 4.3 desktop viewer for 3D Gaussian Splatting (`.ply`), customized from `panxkun/liteviz-gs` for Windows (MSVC + vcpkg).
-- **Scale**: Entire authored codebase is **9 files (~1,690 LOC)** under `app/` and `liteviz/`.
+- **What**: Lightweight C++17 desktop viewer for 3D Gaussian Splatting (`.ply`) with **dual live-switchable backends**:
+  1. **OpenGL 4.3 Hardware Instanced Backend** (`SSBO` + `glDrawArraysInstanced` + `tbb::parallel_sort`, cross-platform fallback)
+  2. **CUDA 11.8 Tile-Based Software Rasterizer Backend** (forward-only official SIGGRAPH 2023 `CudaRasterizer::Rasterizer::forward` + CUDA–OpenGL PBO interop with pinned-host staging fallback)
 - **Deep Docs**:
-  - Architecture, SSBO layout, coordinate math: [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)
+  - Architecture, SSBO layout, CUDA bridge & coordinate math: [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)
   - Audited bugs & tech debt backlog: [docs/KNOWN_ISSUES.md](./docs/KNOWN_ISSUES.md)
+  - Dual-backend build & benchmark validation: [docs/CUDA_BACKEND_VALIDATION.md](./docs/CUDA_BACKEND_VALIDATION.md)
+  - Official training & closed-loop validation: [docs/TRAINING_REPRO_VALIDATION.md](./docs/TRAINING_REPRO_VALIDATION.md)
+  - Phone video reconstruction, SfM/Z-up, training & native validation: [docs/VIDEO_TO_3DGS_VALIDATION.md](./docs/VIDEO_TO_3DGS_VALIDATION.md)
+  - Task specifications: [CUDA](./docs/TASK_CUDA_BACKEND.md), [training](./docs/TASK_TRAINING_REPRO.md), [phone video](./docs/TASK_VIDEO_TO_3DGS.md)
   - User & build guide: [README.md](./README.md)
 
 ## 2. Repository Map & Search Scope
 
 **Author-owned code (search & edit here):**
-- `app/main.cpp` — Entrypoint, CLI argument handling, loads PLY, launches `LiteViewer`
+- `app/main.cpp` — Entrypoint, CLI argument handling (`--benchmark`, `--force-staging`), portable resource root detection, launches `LiteViewer`
 - `liteviz/dataloader.h` — `GaussianData`, `tinyply` loader, Z-up→Y-up conversion, random downsampling, `tbb::parallel_sort`
 - `liteviz/viewport.h` — `Viewport` & spherical orbit `CameraMotion`, view/projection matrices
-- `liteviz/renderer.h` — `RenderConfig`, `Renderer`, VAO/VBO/SSBO lifecycle, depth sorting, CPU frustum culling
-- `liteviz/viewer.h` — `LiteViewer`, GLFW window/callbacks, Dear ImGui control panel, runtime resampling
+- `liteviz/renderer.h` — `RenderConfig`, OpenGL `Renderer`, VAO/VBO/SSBO lifecycle, TBB depth sorting (`_indexDirty`), CPU frustum culling
+- `liteviz/cuda_backend.h` — Plain C++ POD interface between `viewer` and `liteviz_cuda` static library
+- `liteviz/cuda_renderer.{h,cpp}` — `CudaRenderer`, row-major upload, OpenGL→3DGS camera bridge (`F = diag(1,-1,-1,1)`), CUDA–GL PBO interop + pinned-host fallback
+- `liteviz/cuda_interop_kernels.cu` — Planar `[3, H, W]` float → Y-flipped `uchar4` RGBA8 conversion kernel
+- `liteviz/viewer.h` — `LiteViewer`, GLFW 4.3 Core window/callbacks, Dear ImGui dual-backend panel, runtime resampling & benchmark runner
 - `liteviz/shader.h` — GLSL compile/link wrapper and uniform cache
+- `liteviz/resources.h` — Portable shader/font path resolution (`<exe_dir>/liteviz/...` → `./liteviz/...` → `RESOURCE_DIR`)
 - `liteviz/utils.h` — `Timer`
 - `liteviz/shaders/draw_splat.{vert,frag}` — GLSL 430 EWA splatting & SH evaluation shaders
+- `liteviz/shaders/draw_quad.{vert,frag}` — Fullscreen quad blit shaders for CUDA output texture
 - `CMakeLists.txt`, `CMakePresets.json`, `cmake/**`
+- `docs/*.md`
+
+**Vendored upstream (read-only unless fixing build compatibility):**
+- `third_party/diff-gaussian-rasterization/` — Forward-only official Inria CUDA rasterizer (`forward.cu`, `rasterizer_impl.cu`, LICENSE preserved)
 
 **DO NOT search or edit (ignored / vendored / artifacts):**
-- `build/` — Generated VS2019 build output (~810 MB)
+- `build/`, `out/` — Generated VS2019 build output, portable packages, and local CUDA/VS integration helpers
 - `glad/`, `glfw-src/`, `imgui-src/`, `tinyply/`, `zip/`, `eigen-3.4.0.tar.gz` — Local offline third-party sources/archives
-- `../Data/` — Binary `.ply` datasets (~4.4 GB)
-- `../_archive/` — Historical backups and reference clones
+- `../Data/`, `../datasets/`, `../video/`, `../tools/`, `../gaussian-splatting/`, `../_archive/`
 
 ## 3. Build & Run Commands (Windows PowerShell)
 
-Visual Studio 2019 and vcpkg are installed on this machine and wired via `CMakeUserPresets.json` (gitignored; template in `CMakeUserPresets.json.example`).
+Visual Studio 2019, CUDA 11.8 (`sm_86`, Driver 522.06 — **do not use CUDA 12.x**), and vcpkg are wired via gitignored `CMakeUserPresets.json` (template in `CMakeUserPresets.json.example`).
 
 ```powershell
-# Configure (from liteviz-gs/)
+# Configure with CUDA Tile-based backend (from liteviz-gs/)
 cmake --preset vcpkg-local
 
-# Build Debug or Release (Release strongly preferred for performance benchmarks)
-cmake --build --preset vcpkg-local-debug
+# Build Release (strongly preferred for performance benchmarks)
 cmake --build --preset vcpkg-local-release
 
-# Run with a lightweight sample PLY
-.\build\Release\viewer.exe F:\3DGS\Data\Stitch.ply
-```
+# Pure OpenGL fallback build (no CUDA dependency)
+cmake --preset vcpkg-local -B out/opengl-release -DLITEVIZ_ENABLE_CUDA=OFF
+cmake --build out/opengl-release --config Release --target viewer
 
-> **Note**: Because Visual Studio is a multi-config generator, always specify a build preset or `--config Release|Debug`. If running from a sandboxed shell, CMake/MSBuild may require access to the local VS/vcpkg installation outside the workspace.
+# Run interactive viewer or automated dual-backend benchmark
+.\build\Release\viewer.exe F:\3DGS\Data\Stitch.ply
+.\build\Release\viewer.exe F:\3DGS\Data\Stitch.ply --benchmark out\bench_stitch
+```
 
 ## 4. Critical Invariants (Must Not Break)
 
 1. **SSBO Float Layout Contract**:
    `GaussianData::flat()` (`liteviz/dataloader.h`) packs each splat as `[xyz(3), rot_wxyz(4), scale_exp(3), opacity_sigmoid(1), sh(max_sh_dim)]`.
    `liteviz/shaders/draw_splat.vert` hardcodes offsets `P_INDEX=0`, `R_INDEX=3`, `S_INDEX=7`, `O_INDEX=10`, `C_INDEX=11` and `splat_dim = 11 + max_sh_dim`. **Never change one side without updating the other.**
-2. **Strict Uniform Lookup (`exit(1)` on miss)**:
-   `Shader::uniform()` (`liteviz/shader.h`) immediately calls `exit(1)` if `glGetUniformLocation` returns `-1`—including if GLSL optimized out an unused uniform. Whenever adding/removing/renaming a uniform in `renderer.h` or shaders, verify both sides match and the uniform is actively used in GLSL.
-3. **Coordinate System & Blend Order**:
+2. **CUDA Row-Major & Coordinate Bridge Contract**:
+   `GaussianData` matrices are Eigen column-major; `CudaRenderer` must always pack row-major contiguous buffers before `cudaMemcpy`. Camera matrices bridge OpenGL (`+Y` up, `-Z` forward) to 3DGS (`+Y` down, `+Z` forward) via `F = diag(1, -1, -1, 1)` plus `+Z`-forward projection and Y-flip on RGBA8 blit.
+3. **Strict Uniform Lookup (`exit(1)` on miss)**:
+   `Shader::uniform()` (`liteviz/shader.h`) immediately calls `exit(1)` if `glGetUniformLocation` returns `-1`—including if GLSL optimized out an unused uniform.
+4. **Coordinate System & Blend Order**:
    - `load_ply()` converts Z-up PLY → OpenGL right-handed Y-up (`CONVERSION_MODE == 1`: `(x, y, z) -> (x, z, -y)` + `-90°` X-axis quaternion rotation).
-   - Camera looks along `-Z` in view space. `GL_SRC_ALPHA / GL_ONE_MINUS_SRC_ALPHA` requires **back-to-front** order, which corresponds to **ascending** `viewmat.row(2).head<3>().dot(pos)` (most negative first).
-4. **Header-Only Single-TU Caveat**:
-   `viewer.h` defines `LiteViewer* LiteViewer::viewer = nullptr;` and `dataloader.h` defines non-`inline` `sort(...)`. If splitting the codebase into multiple `.cpp` files, make these `inline` or move definitions into `.cpp` files first to avoid ODR linker errors.
-5. **Compile-Time `RESOURCE_DIR`**:
-   Shaders and `JetBrainsMono-Regular.ttf` are loaded via `RESOURCE_DIR` (`CMakeLists.txt`). Do not rename or move `liteviz/shaders/` or `liteviz/assets/` without updating `viewer.h`.
+   - OpenGL backend sorts ascending by `viewmat.row(2).head<3>().dot(pos)` for back-to-front `GL_SRC_ALPHA / GL_ONE_MINUS_SRC_ALPHA`.
+5. **NVCC / MSVC Flag Isolation**:
+   Keep `.cu` sources in the dedicated `liteviz_cuda` static library and scope MSVC `/FI"windows.h"` strictly to C++ (`$<$<COMPILE_LANGUAGE:CXX>:/FI"windows.h">`).
+6. **Portable Resource Resolution**:
+   Shaders and `JetBrainsMono-Regular.ttf` are resolved via `liteviz/resources.h` (`<exe_dir>/liteviz/...` → `./liteviz/...` → `RESOURCE_DIR`). Do not break relative lookup.
 
 ## 5. Engineering Guidelines
 
 - **No Hardcoded Machine Paths**: Never put absolute paths (like `F:/3DGS/...`) into tracked source, CMake, or `CMakePresets.json`. Keep machine-specific paths strictly in gitignored `CMakeUserPresets.json`.
-- **MSVC + C++17 Compatibility**: Preserve `NOMINMAX`, `WIN32_LEAN_AND_MEAN`, `_USE_MATH_DEFINES`, and `/FI"windows.h"` in `CMakeLists.txt` when touching Windows/GLU headers.
-- **Check Backlog Before Refactoring**: Review `docs/KNOWN_ISSUES.md` before fixing rendering/UI bugs—many quirks (double SSBO upload, default FoV=10°, `SURFEL` stub, `max_sh_dim` check, `init()` returning `-1`) are already diagnosed with exact line references.
-- **Keep Git Clean**: Never commit `build/`, `.vs/`, `*.ply`, `imgui.ini`, `CMakeUserPresets.json`, or third-party archives/sources.
-- **Keep Docs in Sync**: When modifying SSBO layout, render modes, controls, or build steps, update `docs/ARCHITECTURE.md` / `README.md` / `docs/KNOWN_ISSUES.md` in the same change.
+- **Keep Pure-OpenGL Build Green**: Any changes to `viewer.h` or `CMakeLists.txt` must compile with both `-DLITEVIZ_ENABLE_CUDA=ON` and `-DLITEVIZ_ENABLE_CUDA=OFF`.
+- **Keep Git Clean**: Never commit `build/`, `out/`, `.vs/`, `*.ply`, `imgui.ini`, `CMakeUserPresets.json`, or third-party archives/sources.
+- **Keep Docs in Sync**: When adding directories, datasets, render modes, or controls, update `../README.md`, `../AGENTS.md`, `README.md`, `docs/ARCHITECTURE.md`, and `docs/KNOWN_ISSUES.md`.
+
+<!-- video-to-3dgs-validation -->
+## 6. Verified Real-Video Workflow
+
+- [VIDEO_TO_3DGS_VALIDATION.md](docs/VIDEO_TO_3DGS_VALIDATION.md) records the completed custom_video pipeline and exact Demo command; `docs/video_repro/` holds only lightweight PNG/CSV/JSON evidence.
+- External workspace layout is authoritative in [../AGENTS.md](../AGENTS.md). Input video, CPU COLMAP/FFmpeg tools, raw frames, SfM databases, training models and benchmark PPMs remain outside this repository.
+- Scripts and raw alignment proofs: `../repro_work/video_to_3dgs/`; final dataset `../datasets/custom_video/`, including `sparse/0_raw` and Z-up `sparse/0`; train `../gaussian-splatting/output/custom_video`; native results `../gaussian-splatting/output/viewer/custom_video_{7000,30000}`.
+- For this real-video dataset preserve black default background, `--eval --data_device cpu -r 1`, CUDA11.8/cu118, single shared camera and pre-training rigid Z-up alignment. Do not rerun alignment over aligned files or upgrade the venv.
+- Geometry and dual-backend parity checks are separate from official held-out GT quality. Current Z-up→Y-up loader does not rotate SH coefficients; do not claim physically exact SH basis equivalence with the training renderer.
+- The whole-scene benchmark camera includes background and makes the toy small. Supplemental closeup uses the original full PLY and an external `repro_work/video_to_3dgs/closeup.cpp` harness (access-only viewer header copy, same render implementations/static library). Keep its fixed-camera images separate from original viewer.exe benchmark timing. The active viewer sources are unchanged.

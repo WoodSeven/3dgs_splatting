@@ -94,3 +94,8 @@ ImGui 在每个后端额外运行 120 个实际 UI 帧并保存 framebuffer；�
 ## 保留的限制
 
 DEPTH/GAUSS BALL/SURFEL 属于 OpenGL 调试模式，CUDA 使用 SH0..3；SURFEL 仍为 SH3 占位。标准加载器仍要求 SH3 属性；压缩 PLY、非默认坐标转换、模型旋转和拖放加载不在本次扩展范围。4GB 显存下超预算场景会提示降采样并回退 OpenGL。官方 CUDA 代码保留独立的非商业研究/评估许可。
+
+<!-- video-to-3dgs-validation -->
+## 扩展验收：手机视频实景（2026-12-10）
+
+手机视频经 CPU COLMAP、训练前 Z-up 对齐和官方 30k 训练后，增加了 7k/30k 标准 PLY 的原生 Release 全采样双后端验收。FPS、frame/render/GPU ms、PBO 呈现路径、整卡显存采样、UI/回调检查与同视角 PSNR/MAE 见 [VIDEO_TO_3DGS_VALIDATION.md](VIDEO_TO_3DGS_VALIDATION.md)；完整 CSV/JSON 位于 `video_repro/`。

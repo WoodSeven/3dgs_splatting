@@ -100,3 +100,17 @@
 ### 14. `CMakeLists.txt` 中 `CMAKE_BUILD_TYPE` 对 Visual Studio 无效
 - **位置**：[CMakeLists.txt](../CMakeLists.txt#L2)
 - **现象**：Visual Studio 是多配置生成器，构建类型由 `--config Debug/Release`（或 Build Preset）决定，而不是 `CMAKE_BUILD_TYPE`。当前默认生成的 `build/Debug/viewer.exe` 处于未优化 Debug 模式，点云排序与解析会显著慢于 Release。
+
+<!-- video-to-3dgs-validation -->
+## 实拍视频闭环边界（2026-12-10）
+
+实测与排障依据见 [VIDEO_TO_3DGS_VALIDATION.md](VIDEO_TO_3DGS_VALIDATION.md)。
+
+- COLMAP 3.11.1 no-CUDA 在本机 CPU 匹配时出现 Windows 访问异常（8/1线程均复现）；切换官方 3.10 no-CUDA 后完成。未证明异常根因，不能归因于 CUDA 驱动。默认 SIFT 首次主模型 40/120，增强仿射/域尺度特征和引导匹配后重新验收，原始失败证据保留。
+- 补匹配曾注册 116/120，但邻接图像检查发现低纹理歧义/手部遮挡导致少量位姿跳变，最终从模型中剔除 11 个不可靠位姿并重新 BA；全部 120 输入保留，正式模型为 105/120（87.5%）。此前 3240 次试跑归档，最终训练从头开始。高注册率或低重投影误差均不能单独证明相机轨迹真实准确。
+- 原视频压缩、运动模糊、失焦和少纹理限制几何/图像细节；SfM 和 3DGS 成功不代表恢复了真实物理网格。1/8 视频帧留出与训练帧邻近，报告指标只对应当前场景/拍摄轨迹。
+- 平均相机上方向对齐不是 IMU/重力真值校准；零重投影变化验证的是 SE(3) 几何不变量。
+- **SH 坐标转换尚未闭环**：`GaussianData::convertToYUp` 旋转位置和四元数，未同步旋转 `sh`。几何朝向及两后端相同 SH 计算可通过当前验收，但不能声称与官方训练相机在所有方向上的 SH 颜色严格等价。若后续要求跨官方/查看器的像素等价，需同步旋转 SH 系数或逆变换 SH 查询方向，并另做同相机测试。本任务遵守仅新增报告/轻量图表的仓库范围，没有改动渲染代码。
+- 整卡显存轮询值是采样最大值，不是连续峰值；PyTorch allocated/reserved 也不含全部驱动上下文。基准 GPU 区间边界不同，不能把两后端 GPU ms 当作同定义的纯 kernel 比较。
+- `--benchmark` 用全场景 95% 半径自动取景，包含桌面和不完整背景时主体会偏小；当前没有从 COLMAP 导入相机预设的正式 CLI。报告补充的主体近景来自仓库外、只开放访问权限的同渲染实现验证工具，保留原始全部点；原始程序基准和近景工具分别记录。背景漂浮点/空洞仍可见，不能把主体可辨等同于完整房间重建。
+- Release 重新构建若在 vcpkg applocal 阶段提示旧 PowerShell 路径失效，可清除本地生成缓存 `Z_VCPKG_PWSH_PATH` / `Z_VCPKG_POWERSHELL_PATH` 后重新 configure/build；不要把主机运行时绝对路径写入共享 CMake。

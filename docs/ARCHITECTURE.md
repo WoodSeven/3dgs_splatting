@@ -129,3 +129,14 @@ CPU 端 `GaussianData::flat()`（[dataloader.h](../liteviz/dataloader.h#L34-L45)
 - **预设分层**：
   - `CMakePresets.json`（纳入 Git）：定义离线相对路径基础预设 `offline-deps` 和依赖环境变量的 `vcpkg-env`。
   - `CMakeUserPresets.json`（本地忽略）：保存本机 `CMAKE_TOOLCHAIN_FILE` 路径（`vcpkg-local`），模板见 `CMakeUserPresets.json.example`。
+
+<!-- video-to-3dgs-validation -->
+## 8. 实拍视频数据进入渲染器的契约
+
+实测闭环见 [VIDEO_TO_3DGS_VALIDATION.md](VIDEO_TO_3DGS_VALIDATION.md)。工作区外部管线依次为：FFmpeg CPU 解码/清晰帧 → COLMAP CPU 单共享相机 SfM → pinhole 去畸变 → 训练前 Z-up SE(3) 对齐 → 官方 CUDA11.8 SH-3 训练 → 原始标准 PLY 直接交给本查看器。
+
+对齐在 `../datasets/custom_video/sparse/0`（相对于仓库根）进行，原模型保留在 `0_raw`。对世界点应用 `X'=A X+b`，世界到相机外参同时改成 `R'=R Aᵀ`、`t'=t−R'b`；intrinsics 不变，scale=1，det(A)=+1。写出并重新读取二进制后重算全部 track 的投影与基线，验证只改变坐标约定。训练学习的是该 Z-up 世界内的 Gaussian/SH 参数。
+
+查看器保持现有 `CONVERSION_MODE=1`，把 Z-up 位置与四元数转成 Y-up，再由共享相机桥接到两种光栅器。现有加载器没有同步旋转 SH 系数，所以几何朝向正确和 GL/CUDA 图像接近不构成与官方训练器严格方向着色等价的证明；详见 KNOWN_ISSUES。报告分别记录官方留出视图 PSNR/SSIM/LPIPS 与原生两后端 PSNR/MAE。
+
+工具、原视频、帧、数据库与模型位于 `F:/3DGS` 对应外部目录；脚本/日志/哈希在 `repro_work/video_to_3dgs/`，只有报告和轻量图表进入 `docs/video_repro/`。本闭环没有修改查看器 SSBO、着色器、CUDA 桥接、相机或源 PLY。

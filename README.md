@@ -65,27 +65,42 @@ cmake --build out/opengl-release --config Release --target viewer
 ```text
 liteviz-gs/
 ├── app/
-│   └── main.cpp                 # 程序入口：参数解析、加载 PLY、启动 LiteViewer
+│   └── main.cpp                 # 程序入口：参数解析（--benchmark/--force-staging）、加载 PLY、启动 LiteViewer
 ├── liteviz/
 │   ├── dataloader.h             # PLY 解析、Z-up->Y-up 转换、随机下采样、TBB 排序函数
 │   ├── viewport.h               # 轨道相机（CameraMotion）、视图/投影矩阵
-│   ├── renderer.h               # OpenGL VAO/VBO/SSBO 管理、渲染循环、排序与视锥剔除
-│   ├── viewer.h                 # GLFW 窗口、输入回调、Dear ImGui 控制面板
+│   ├── renderer.h               # OpenGL VAO/VBO/SSBO 管理、渲染循环、TBB 排序与视锥剔除
+│   ├── cuda_backend.h           # viewer 与 liteviz_cuda 静态库之间的纯 C++ POD 接口
+│   ├── cuda_renderer.{h,cpp}    # 官方 CUDA Tile-based 光栅化器封装、矩阵桥接与 PBO 互操作
+│   ├── cuda_interop_kernels.cu  # 平面 [3,H,W] float -> Y 翻转 RGBA8 转换内核
+│   ├── viewer.h                 # GLFW 4.3 窗口、输入回调、Dear ImGui 双后端控制面板与基准 runner
 │   ├── shader.h                 # GLSL 编译链接与 Uniform 封装
+│   ├── resources.h              # 便携式着色器与字体相对路径解析
 │   ├── utils.h                  # Timer 计时工具
 │   ├── shaders/
-│   │   ├── draw_splat.vert      # 3D->2D 协方差投影与 SH 着色器
-│   │   └── draw_splat.frag      # 高斯衰减与 Alpha 计算片段着色器
+│   │   ├── draw_splat.{vert,frag}  # 3D->2D EWA 协方差投影、SH 着色与高斯片元衰减
+│   │   └── draw_quad.{vert,frag}   # CUDA 渲染输出全屏四边形 Blit 着色器
 │   └── assets/
 │       └── JetBrainsMono-Regular.ttf
+├── third_party/
+│   └── diff-gaussian-rasterization/ # 官方前向 CUDA Tile-based 光栅化内核（保留 Inria LICENSE）
 ├── cmake/                       # CMake 模块与依赖配置（Eigen/GLAD/GLFW/ImGui/tinyply/TBB）
 ├── docs/
-│   ├── ARCHITECTURE.md          # 架构、渲染管线、SSBO 内存布局与坐标系详解
-│   └── KNOWN_ISSUES.md          # 已排查的代码隐患与后续改进清单
+│   ├── ARCHITECTURE.md          # 架构、双后端渲染管线、SSBO 内存布局与坐标系详解
+│   ├── KNOWN_ISSUES.md          # 已排查/已修复的代码隐患与后续改进清单
+│   ├── CUDA_BACKEND_VALIDATION.md     # CUDA 双后端构建与同视角性能验收报告
+│   ├── TRAINING_REPRO_VALIDATION.md   # 官方 3DGS 训练复现、SH 消融与闭环验收报告
+│   ├── VIDEO_TO_3DGS_VALIDATION.md   # 自拍视频、SfM/Z-up、训练评测与双后端闭环报告
+│   ├── TASK_CUDA_BACKEND.md           # CUDA 双后端工程任务书
+│   ├── TASK_TRAINING_REPRO.md         # 官方训练复现工程任务书
+│   ├── TASK_VIDEO_TO_3DGS.md          # 自拍视频 COLMAP + 3DGS 重建任务书
+│   ├── video_repro/                   # 自拍视频 GT/7k/30k、双后端图与指标 JSON/CSV
+│   ├── validation/                    # 双后端对比截图与基准 CSV
+│   └── training_repro/                # 官方训练/消融对比图与指标 CSV/JSON
 ├── screenshot/                  # 效果截图
-├── CMakeLists.txt               # 主构建脚本
+├── CMakeLists.txt               # 主构建脚本（支持 -DLITEVIZ_ENABLE_CUDA=ON/OFF）
 ├── CMakePresets.json            # 共享构建预设（基于相对路径 + VCPKG_ROOT）
-├── CMakeUserPresets.json.example# 本机 vcpkg 路径配置模板
+├── CMakeUserPresets.json.example# 本机 vcpkg 与 CUDA 11.8 路径配置模板
 ├── AGENTS.md                    # AI 编程助手项目规范与上下文指南
 └── LICENSE
 ```
@@ -172,8 +187,14 @@ cmake --build --preset vcpkg-env-release
 
 ## 延伸文档
 
-- [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) — 渲染管线、SSBO 内存协议、坐标系推导与模块说明
-- [docs/KNOWN_ISSUES.md](./docs/KNOWN_ISSUES.md) — 已知问题、性能瓶颈与推荐改造顺序
+- [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) — 双后端渲染管线、SSBO 内存协议、坐标系推导与模块说明
+- [docs/KNOWN_ISSUES.md](./docs/KNOWN_ISSUES.md) — 已修复与待完善的问题清单
+- [docs/CUDA_BACKEND_VALIDATION.md](./docs/CUDA_BACKEND_VALIDATION.md) — CUDA Tile-Based 与 OpenGL 双后端构建及性能验收
+- [docs/TRAINING_REPRO_VALIDATION.md](./docs/TRAINING_REPRO_VALIDATION.md) — 官方 3DGS 训练复现、SH 消融与端到端闭环验收
+- [docs/TASK_CUDA_BACKEND.md](./docs/TASK_CUDA_BACKEND.md) — CUDA 双后端工程任务书
+- [docs/TASK_TRAINING_REPRO.md](./docs/TASK_TRAINING_REPRO.md) — 官方训练复现与消融任务书
+- [docs/VIDEO_TO_3DGS_VALIDATION.md](./docs/VIDEO_TO_3DGS_VALIDATION.md) — 自拍视频抽帧、COLMAP/Z-up、训练评测与双后端验收
+- [docs/TASK_VIDEO_TO_3DGS.md](./docs/TASK_VIDEO_TO_3DGS.md) — 自拍手机视频 COLMAP + 3DGS 重建任务书
 - [AGENTS.md](./AGENTS.md) — AI 协作规范、关键不变量与防踩坑指南
 
 ## 致谢与协议
@@ -181,3 +202,16 @@ cmake --build --preset vcpkg-env-release
 - 上游基础项目：[panxkun/liteviz-gs](https://github.com/panxkun/liteviz-gs)
 - 参考实现：[splatview](https://github.com/lukaslaobeyer/splatview)、[GaussianSplattingViewer](https://github.com/limacv/GaussianSplattingViewer)
 - 许可证：基础项目见 [LICENSE](./LICENSE)；CUDA 官方代码另受 [Inria LICENSE](./third_party/diff-gaussian-rasterization/LICENSE.md) 约束（非商业研究/评估用途），不是基础项目许可的重新授权。
+
+<!-- video-to-3dgs-validation -->
+## 自拍视频课堂 Demo
+
+手机视频 `custom_video`：120 张清晰帧，SfM 105/120（87.50%），训练前 Z-up 刚体对齐，SH-3 30,000 次；正式留出 PSNR 26.1900 dB / SSIM 0.93617 / LPIPS 0.19437。原生 7k/30k 双后端全采样及 UI/回调验收通过。详见 [完整报告与对照图](docs/VIDEO_TO_3DGS_VALIDATION.md)。
+
+```powershell
+& F:/3DGS/liteviz-gs/build/Release/viewer.exe F:/3DGS/gaussian-splatting/output/custom_video/point_cloud/iteration_30000/point_cloud.ply
+```
+
+视频、COLMAP、训练环境和模型位于本仓库之外；目录分工见 [工作区导航](../README.md)。普通交互默认采样 0.10，可在面板设为 1.00 后 Resample；切换两后端共用相机。帧率、显存和后端 PSNR/MAE 以本次报告中的实测表为准。
+
+整体自动基准会把桌面和背景纳入取景，主体偏小。报告另附完整原始 PLY 的固定主体近景，以及仓库外复用原渲染实现的近景交互验证工具；它与原始 `viewer.exe` 的性能基准分别标注。
